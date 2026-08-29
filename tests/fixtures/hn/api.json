@@ -1,0 +1,93 @@
+{
+  "askstories.json": [4],
+  "beststories.json": [1],
+  "item/1.json": {
+    "by": "alice",
+    "descendants": 4,
+    "id": 1,
+    "kids": [11, 12],
+    "score": 120,
+    "time": 1788020000,
+    "title": "Agent &amp; sandbox research",
+    "type": "story",
+    "url": "https://example.test/agents"
+  },
+  "item/2.json": {
+    "by": "bob",
+    "descendants": 0,
+    "id": 2,
+    "score": 20,
+    "time": 1788023600,
+    "title": "A second signal",
+    "type": "story"
+  },
+  "item/3.json": {
+    "by": "carol",
+    "descendants": 0,
+    "id": 3,
+    "score": 99,
+    "time": 1787000000,
+    "title": "An old story",
+    "type": "story"
+  },
+  "item/4.json": {
+    "by": "dora",
+    "descendants": 0,
+    "id": 4,
+    "score": 40,
+    "time": 1788027200,
+    "title": "Ask HN: durable agents?",
+    "type": "story"
+  },
+  "item/5.json": {
+    "by": "eve",
+    "descendants": 0,
+    "id": 5,
+    "score": 50,
+    "time": 1788029000,
+    "title": "Show HN: a sandbox",
+    "type": "story"
+  },
+  "item/11.json": {
+    "by": "first",
+    "id": 11,
+    "kids": [111],
+    "parent": 1,
+    "text": "Use <i>reproducible</i> sandboxes.<p>Pin dependencies &amp; logs.",
+    "time": 1788021000,
+    "type": "comment"
+  },
+  "item/12.json": {
+    "deleted": true,
+    "id": 12,
+    "kids": [121],
+    "parent": 1,
+    "time": 1788021100,
+    "type": "comment"
+  },
+  "item/111.json": {
+    "by": "reply",
+    "id": 111,
+    "parent": 11,
+    "text": "Security &lt; speed.",
+    "time": 1788021200,
+    "type": "comment"
+  },
+  "item/121.json": {
+    "by": "other",
+    "id": 121,
+    "parent": 12,
+    "text": "A different branch.",
+    "time": 1788021300,
+    "type": "comment"
+  },
+  "item/999.json": null,
+  "newstories.json": [2, 3, 1],
+  "showstories.json": [5],
+  "topstories.json": [1, 2],
+  "updates.json": {
+    "items": [11, 2, 9999],
+    "profiles": ["alice"]
+  }
+}
+

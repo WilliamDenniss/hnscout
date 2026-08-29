@@ -1,0 +1,47 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "hn-signal-scout"
+version = "0.1.0"
+description = "An ADK agent that researches Hacker News signals and stores living dossiers as artifacts."
+readme = "README.md"
+requires-python = ">=3.11"
+dependencies = [
+  "google-adk[gcp]>=2.0.0,<3.0.0",
+  "httpx>=0.28.0,<1.0.0",
+  "pydantic>=2.10.0,<3.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "mypy>=1.15.0,<2.0.0",
+  "pytest>=8.3.0,<10.0.0",
+  "pytest-asyncio>=0.25.0,<2.0.0",
+  "ruff>=0.11.0,<1.0.0",
+]
+
+[tool.hatch.build.targets.wheel]
+packages = ["app"]
+
+[tool.pytest.ini_options]
+addopts = "-q"
+asyncio_mode = "auto"
+pythonpath = ["."]
+testpaths = ["tests"]
+
+[tool.ruff]
+line-length = 88
+target-version = "py311"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "ASYNC"]
+
+[tool.mypy]
+python_version = "3.11"
+check_untyped_defs = true
+disallow_untyped_defs = true
+warn_return_any = true
+warn_unused_ignores = true
+packages = ["app"]
