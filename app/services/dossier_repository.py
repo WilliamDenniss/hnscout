@@ -118,7 +118,7 @@ class DossierRepository:
         logger.info(
             "dossier_artifact_loaded",
             extra={
-                "filename": filename,
+                "artifact_filename": filename,
                 "version": version,
                 "bytes": len(part.inline_data.data),
                 "schema_version": dossier.schema_version,
@@ -202,7 +202,8 @@ class DossierRepository:
                 loaded = await self.load_latest(slug, context)
             except DossierArtifactError:
                 logger.warning(
-                    "invalid_dossier_omitted_from_listing", extra={"filename": filename}
+                    "invalid_dossier_omitted_from_listing",
+                    extra={"artifact_filename": filename},
                 )
                 continue
             if loaded is None:

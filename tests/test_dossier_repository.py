@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import json
+import logging
 from copy import deepcopy
 from datetime import UTC, datetime
 from typing import Any
@@ -127,6 +128,30 @@ async def test_user_scope_crosses_sessions_but_not_users(
     assert await repository.load_latest(dossier.topic_slug, second_session) is not None
     assert await repository.load_latest(dossier.topic_slug, other_user) is None
     assert await repository.list_available(other_user) == []
+
+
+@pytest.mark.asyncio
+async def test_listing_succeeds_when_repository_info_logging_is_enabled(
+    artifact_context: ArtifactTestContext,
+    initial_research: dict[str, Any],
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    repository = DossierRepository()
+    dossier = make_dossier(initial_research)
+    await repository.save(dossier, artifact_context)
+    caplog.set_level(logging.INFO, logger="app.services.dossier_repository")
+
+    summaries = await repository.list_available(artifact_context)
+
+    assert [summary.topic_slug for summary in summaries] == [dossier.topic_slug]
+    loaded_record = next(
+        record
+        for record in caplog.records
+        if record.message == "dossier_artifact_loaded"
+    )
+    assert loaded_record.artifact_filename == (
+        "user:hn-dossier-hosted-coding-agents.json"
+    )
 
 
 class FailMarkdownContext(ArtifactTestContext):
