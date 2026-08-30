@@ -67,7 +67,7 @@ def _compact_dossier(dossier: Dossier) -> dict[str, Any]:
 async def create_hn_dossier(
     topic: str,
     user_goal: str,
-    initial_research: dict[str, Any],
+    initial_research: InitialResearch,
     tool_context: ToolContext,
 ) -> dict[str, Any]:
     """Validate and save a new user-scoped living HN dossier.
