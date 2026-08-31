@@ -566,7 +566,20 @@
             .replace(/&amp;/g, "&");
         }
 
-        function appendInlineMarkdown(parent, source, depth = 0) {
+        function trimBareLink(source) {
+          let end = source.length;
+          while (end > 0 && /[.,!?;:'"]/.test(source[end - 1])) end -= 1;
+          for (const [opening, closing] of [["(", ")"], ["[", "]"], ["{", "}"]]) {
+            while (
+              end > 0
+              && source[end - 1] === closing
+              && source.slice(0, end).split(closing).length > source.slice(0, end).split(opening).length
+            ) end -= 1;
+          }
+          return { target: source.slice(0, end), trailing: source.slice(end) };
+        }
+
+        function appendInlineMarkdown(parent, source, depth = 0, allowBareLinks = true) {
           if (!source || depth > 8) {
             appendPlainText(parent, source);
             return;
@@ -580,10 +593,12 @@
             { regex: /(?<!\\)~~([^\n]+?)~~/, tag: "s", content: 1 },
             { regex: /(?<!\\)\*([^*\n]+?)\*/, tag: "em", content: 1 },
             { regex: /(?<!\\)_([^_\n]+?)_/, tag: "em", content: 1 },
-            { regex: /<(https?:\/\/[^>\s]+)>/, tag: "a", content: 1, url: 1 }
+            { regex: /<(https?:\/\/[^>\s]+)>/, tag: "a", content: 1, url: 1 },
+            { regex: /https?:\/\/[^\s<>]+/, tag: "a", content: 0, url: 0, bare: true }
           ];
           let best = null;
           for (const pattern of patterns) {
+            if (pattern.bare && !allowBareLinks) continue;
             const match = pattern.regex.exec(source);
             if (match && (!best || match.index < best.match.index)) best = { pattern, match };
           }
@@ -595,25 +610,36 @@
           const { pattern, match } = best;
           if (match.index > 0) appendPlainText(parent, source.slice(0, match.index));
           if (pattern.tag === "a") {
+            const rawTarget = match[pattern.url];
+            const { target: targetText, trailing } = pattern.bare
+              ? trimBareLink(rawTarget)
+              : { target: rawTarget, trailing: "" };
             try {
-              const target = new URL(match[pattern.url], window.location.href);
+              const target = new URL(targetText, window.location.href);
               if (!["http:", "https:"].includes(target.protocol)) throw new Error("Unsafe link");
               const link = document.createElement("a");
               link.href = target.href;
               link.target = "_blank";
               link.rel = "noopener noreferrer";
-              appendInlineMarkdown(link, match[pattern.content], depth + 1);
+              if (pattern.bare) link.textContent = targetText;
+              else appendInlineMarkdown(link, match[pattern.content], depth + 1, false);
               parent.append(link);
+              if (trailing) appendPlainText(parent, trailing);
             } catch (_) {
               appendPlainText(parent, match[0]);
             }
           } else {
             const node = document.createElement(pattern.tag);
             if (pattern.tag === "code") node.textContent = match[pattern.content];
-            else appendInlineMarkdown(node, match[pattern.content], depth + 1);
+            else appendInlineMarkdown(node, match[pattern.content], depth + 1, allowBareLinks);
             parent.append(node);
           }
-          appendInlineMarkdown(parent, source.slice(match.index + match[0].length), depth);
+          appendInlineMarkdown(
+            parent,
+            source.slice(match.index + match[0].length),
+            depth,
+            allowBareLinks
+          );
         }
 
         function appendInlineLines(parent, text) {

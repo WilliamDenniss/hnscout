@@ -370,6 +370,10 @@ def test_client_contract_is_safe_and_dossier_aware() -> None:
     assert ".innerHTML" not in source
     assert "document.createTextNode" in source
     assert '["http:", "https:"]' in source
+    assert "function trimBareLink(source)" in source
+    assert 'bare: true' in source
+    assert 'link.textContent = targetText' in source
+    assert 'rel = "noopener noreferrer"' in source
     assert "part.thought" in source
     assert "event.author !== config.rootAgentName" in source
     assert "event.actions?.artifactDelta" in source
