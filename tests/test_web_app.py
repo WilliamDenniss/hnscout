@@ -124,17 +124,23 @@ async def test_serves_chat_ui_runtime_config_and_health(app_factory) -> None:
     app = app_factory(HN_SCOUT_API_BASE_URL="https://api.example.test/adk/")
     async with _client(app) as client:
         page = await client.get("/")
+        favicon = await client.get("/favicon.svg")
         config = await client.get("/runtime-config.json")
         health = await client.get("/health")
 
     assert page.status_code == 200
     assert "HN Signal Scout" in page.text
     assert "Find the signal in the noise" in page.text
+    assert '<link rel="icon" href="/favicon.svg" type="image/svg+xml">' in page.text
+    assert '<img class="mark" src="/favicon.svg" alt=""' in page.text
     assert page.text.count('class="prompt-chip"') == 6
     assert page.headers["cache-control"] == "no-store"
     assert page.headers["x-content-type-options"] == "nosniff"
     assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
     assert "https://api.example.test" in page.headers["content-security-policy"]
+    assert favicon.status_code == 200
+    assert favicon.headers["content-type"].startswith("image/svg+xml")
+    assert '<svg xmlns="http://www.w3.org/2000/svg"' in favicon.text
     assert config.json() == {
         "apiBaseUrl": "https://api.example.test/adk",
         "appName": "hn_signal_scout",
