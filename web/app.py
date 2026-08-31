@@ -4,21 +4,24 @@ from __future__ import annotations
 
 import asyncio
 import json
+import logging
 import os
 import re
 import time
 from collections import defaultdict, deque
-from collections.abc import Awaitable, Callable
+from collections.abc import AsyncIterator, Awaitable, Callable
 from pathlib import Path
-from typing import Any
+from typing import Any, cast
 from urllib.parse import unquote, urlparse
-from uuid import UUID
+from uuid import UUID, uuid4
 
 import uvicorn
 from dotenv import dotenv_values
 from fastapi import FastAPI, Request, Response
-from fastapi.responses import FileResponse, JSONResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from google.adk.cli.fast_api import get_fast_api_app
+
+logger = logging.getLogger(__name__)
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _PUBLIC_SERVER_ENV_KEYS = {
@@ -133,7 +136,11 @@ def _client_ip(request: Request) -> str:
     return "unknown"
 
 
-def _validate_run_payload(body: bytes) -> tuple[dict[str, Any] | None, str | None]:
+def _validate_run_payload(
+    body: bytes,
+    *,
+    expected_streaming: bool,
+) -> tuple[dict[str, Any] | None, str | None]:
     if len(body) > MAX_REQUEST_BYTES:
         return None, "Request body is too large."
     try:
@@ -150,8 +157,13 @@ def _validate_run_payload(body: bytes) -> tuple[dict[str, Any] | None, str | Non
         return None, f"appName must be {APP_NAME!r}."
     if not _is_uuid(payload.get("userId")) or not _is_uuid(payload.get("sessionId")):
         return None, "userId and sessionId must be UUIDs."
-    if payload.get("streaming", False) is not False:
-        return None, "Streaming requests are not enabled for this demo."
+    streaming = payload.get("streaming", False)
+    if not isinstance(streaming, bool):
+        return None, "streaming must be a boolean."
+    if streaming is not expected_streaming:
+        if expected_streaming:
+            return None, "streaming must be true for /run_sse."
+        return None, "Streaming requests must use /run_sse."
 
     message = payload.get("newMessage")
     if not isinstance(message, dict) or message.get("role") != "user":
@@ -186,6 +198,44 @@ def _artifact_request(path: str) -> bool:
         return False
     user_id, session_id, _, _ = match.groups()
     return _is_uuid(user_id) and _is_uuid(session_id)
+
+
+def _split_sse_frame(buffer: bytes) -> tuple[bytes, bytes] | None:
+    """Remove one complete SSE frame from a byte buffer, if available."""
+    boundaries = [
+        (index, delimiter)
+        for delimiter in (b"\n\n", b"\r\n\r\n")
+        if (index := buffer.find(delimiter)) >= 0
+    ]
+    if not boundaries:
+        return None
+    index, delimiter = min(boundaries, key=lambda item: item[0])
+    end = index + len(delimiter)
+    return buffer[:end], buffer[end:]
+
+
+def _sanitize_sse_frame(frame: bytes) -> tuple[bytes, dict[str, Any] | None]:
+    """Replace ADK's internal streaming-error payload with a public message."""
+    try:
+        lines = frame.decode("utf-8").splitlines()
+        data = "\n".join(
+            line[5:].removeprefix(" ") for line in lines if line.startswith("data:")
+        )
+        payload = json.loads(data)
+    except (UnicodeDecodeError, json.JSONDecodeError):
+        return frame, None
+
+    if not isinstance(payload, dict) or "error" not in payload:
+        return frame, None
+
+    error_id = uuid4().hex[:12]
+    public_payload = {
+        "error": (
+            f"The server could not complete this request. Error reference: {error_id}."
+        )
+    }
+    sanitized = f"data: {json.dumps(public_payload, separators=(',', ':'))}\n\n"
+    return sanitized.encode(), {"error_id": error_id, "payload": payload}
 
 
 class WindowRateLimiter:
@@ -288,15 +338,12 @@ def create_app() -> FastAPI:
         artifact_get = method == "GET" and _artifact_request(path)
         if method == "OPTIONS":
             return await call_next(request)
-        if not (
-            (method == "GET" and public_get)
-            or artifact_get
-            or (method == "POST" and path == "/run")
-        ):
+        public_run = method == "POST" and path in {"/run", "/run_sse"}
+        if not ((method == "GET" and public_get) or artifact_get or public_run):
             return JSONResponse({"detail": "Not found."}, status_code=404)
 
         active_key: tuple[str, str] | None = None
-        if method == "POST" and path == "/run":
+        if public_run:
             content_type = request.headers.get("content-type", "")
             if not content_type.lower().startswith("application/json"):
                 return JSONResponse(
@@ -304,7 +351,10 @@ def create_app() -> FastAPI:
                     status_code=415,
                 )
             body = await request.body()
-            payload, validation_error = _validate_run_payload(body)
+            payload, validation_error = _validate_run_payload(
+                body,
+                expected_streaming=path == "/run_sse",
+            )
             if validation_error or payload is None:
                 return JSONResponse(
                     {"detail": validation_error or "Invalid request."},
@@ -325,15 +375,104 @@ def create_app() -> FastAPI:
 
         try:
             response = await call_next(request)
-        finally:
+        except Exception:
+            error_id = uuid4().hex[:12]
+            logger.exception(
+                "Unhandled public request error %s for %s %s",
+                error_id,
+                method,
+                path,
+            )
+            response = JSONResponse(
+                {
+                    "detail": (
+                        "The server could not complete this request. "
+                        f"Error reference: {error_id}."
+                    )
+                },
+                status_code=500,
+            )
             if active_key is not None:
                 await active_sessions.release(*active_key)
+                active_key = None
+
+        if active_key is not None:
+            locked_key = active_key
+            streaming_response = cast(StreamingResponse, response)
+            body_iterator = streaming_response.body_iterator
+
+            if path == "/run_sse":
+
+                async def protected_stream() -> AsyncIterator[bytes]:
+                    buffer = b""
+                    try:
+                        async for chunk in body_iterator:
+                            buffer += (
+                                chunk.encode()
+                                if isinstance(chunk, str)
+                                else bytes(chunk)
+                            )
+                            while split := _split_sse_frame(buffer):
+                                frame, buffer = split
+                                sanitized, error = _sanitize_sse_frame(frame)
+                                if error is not None:
+                                    logger.error(
+                                        "ADK streaming error %s: %r",
+                                        error["error_id"],
+                                        error["payload"],
+                                    )
+                                yield sanitized
+                        if buffer:
+                            sanitized, error = _sanitize_sse_frame(buffer)
+                            if error is not None:
+                                logger.error(
+                                    "ADK streaming error %s: %r",
+                                    error["error_id"],
+                                    error["payload"],
+                                )
+                            yield sanitized
+                    except asyncio.CancelledError:
+                        raise
+                    except Exception:
+                        error_id = uuid4().hex[:12]
+                        logger.exception("Unhandled public stream error %s", error_id)
+                        public_error = {
+                            "error": (
+                                "The server could not complete this request. "
+                                f"Error reference: {error_id}."
+                            )
+                        }
+                        yield (
+                            f"data: {json.dumps(public_error, separators=(',', ':'))}"
+                            "\n\n"
+                        ).encode()
+                    finally:
+                        await active_sessions.release(*locked_key)
+
+                streaming_response.body_iterator = protected_stream()
+            else:
+
+                async def release_after_response() -> AsyncIterator[bytes]:
+                    try:
+                        async for chunk in body_iterator:
+                            yield (
+                                chunk.encode()
+                                if isinstance(chunk, str)
+                                else bytes(chunk)
+                            )
+                    finally:
+                        await active_sessions.release(*locked_key)
+
+                streaming_response.body_iterator = release_after_response()
 
         response.headers.setdefault("X-Content-Type-Options", "nosniff")
         response.headers.setdefault("Referrer-Policy", "no-referrer")
         response.headers.setdefault("X-Frame-Options", "DENY")
         response.headers.setdefault("Permissions-Policy", "camera=(), microphone=()")
         response.headers.setdefault("Content-Security-Policy", content_security_policy)
+        if path == "/run_sse":
+            response.headers["Cache-Control"] = "no-store"
+            response.headers["X-Accel-Buffering"] = "no"
         if path in {"/", "/runtime-config.json"}:
             response.headers["Cache-Control"] = "no-store"
         return response

@@ -12,20 +12,23 @@ from uuid import uuid4
 import httpx
 import pytest
 from fastapi import FastAPI, Request
+from fastapi.responses import StreamingResponse
 
 from hn_signal_scout.config import Settings
 from web import app as web_app
 
 
 def _run_payload(
-    *, text: str = "Find current infrastructure signals"
+    *,
+    text: str = "Find current infrastructure signals",
+    streaming: bool = False,
 ) -> dict[str, Any]:
     return {
         "appName": "hn_signal_scout",
         "userId": str(uuid4()),
         "sessionId": str(uuid4()),
         "newMessage": {"role": "user", "parts": [{"text": text}]},
-        "streaming": False,
+        "streaming": streaming,
     }
 
 
@@ -38,7 +41,10 @@ def _inline_data(text: str, mime_type: str) -> dict[str, dict[str, str]]:
 def app_factory(monkeypatch) -> Callable[..., FastAPI]:
     def build(
         *,
+        fail_run: bool = False,
         run_gate: tuple[asyncio.Event, asyncio.Event] | None = None,
+        stream_error: bool = False,
+        stream_gate: tuple[asyncio.Event, asyncio.Event] | None = None,
         **environment: str,
     ) -> FastAPI:
         for name in (
@@ -65,6 +71,8 @@ def app_factory(monkeypatch) -> Callable[..., FastAPI]:
 
             @app.post("/run")
             async def run(request: Request) -> list[dict[str, Any]]:
+                if fail_run:
+                    raise RuntimeError("private test failure")
                 payload = await request.json()
                 if run_gate is not None:
                     started, release = run_gate
@@ -87,6 +95,65 @@ def app_factory(monkeypatch) -> Callable[..., FastAPI]:
                         },
                     }
                 ]
+
+            @app.post("/run_sse")
+            async def run_sse(request: Request) -> StreamingResponse:
+                if fail_run:
+                    raise RuntimeError("private test failure")
+                payload = await request.json()
+
+                async def event_stream():
+                    if stream_gate is not None:
+                        started, release = stream_gate
+                        started.set()
+                        await release.wait()
+                    if stream_error:
+                        yield (
+                            'data: {"error":"private stream failure",'
+                            '"error_details":{"stacktrace":"secret traceback"}}\n\n'
+                        )
+                        return
+                    text = payload["newMessage"]["parts"][0]["text"]
+                    tool_event = {
+                        "author": "hn_signal_scout",
+                        "content": {
+                            "role": "model",
+                            "parts": [
+                                {"functionCall": {"name": "scan_hn_feed", "args": {}}}
+                            ],
+                        },
+                        "actions": {"artifactDelta": {}},
+                    }
+                    partial_event = {
+                        "author": "hn_signal_scout",
+                        "partial": True,
+                        "content": {
+                            "role": "model",
+                            "parts": [{"text": text[:8]}],
+                        },
+                        "actions": {"artifactDelta": {}},
+                    }
+                    final_event = {
+                        "author": "hn_signal_scout",
+                        "partial": False,
+                        "content": {
+                            "role": "model",
+                            "parts": [{"text": text}],
+                        },
+                        "actions": {
+                            "artifactDelta": {
+                                "user:hn-dossier-hosted-agents.json": 2,
+                                "user:hn-dossier-hosted-agents.md": 1,
+                            }
+                        },
+                    }
+                    for event in (tool_event, partial_event, final_event):
+                        yield f"data: {json.dumps(event)}\n\n"
+
+                return StreamingResponse(
+                    event_stream(),
+                    media_type="text/event-stream",
+                )
 
             @app.get(
                 "/apps/{app_name}/users/{user_id}/sessions/{session_id}/"
@@ -140,6 +207,18 @@ async def test_serves_chat_ui_runtime_config_and_health(app_factory) -> None:
     assert page.headers["x-content-type-options"] == "nosniff"
     assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
     assert "https://api.example.test" in page.headers["content-security-policy"]
+    assert 'apiUrl("/run_sse")' in page.text
+    assert '"Accept": "text/event-stream"' in page.text
+    assert "response.body.getReader()" in page.text
+    assert "streaming: true" in page.text
+    assert "event.partial === true" in page.text
+    assert "part.functionCall?.name" in page.text
+    assert "functionCall?.args" not in page.text
+    assert 'tools.className = "thinking-tools"' in page.text
+    assert 'block.className = "thinking-tool"' in page.text
+    assert "block.textContent = name" in page.text
+    assert "thinking.isConnected" in page.text
+    assert 'document.createElement("details")' not in page.text
     assert favicon.status_code == 200
     assert favicon.headers["content-type"].startswith("image/svg+xml")
     assert '<svg xmlns="http://www.w3.org/2000/svg"' in favicon.text
@@ -210,12 +289,90 @@ async def test_valid_run_body_reaches_adk_with_body_intact(app_factory) -> None:
     assert response.headers["x-content-type-options"] == "nosniff"
 
 
+async def test_streamed_run_reaches_adk_and_returns_sse(app_factory) -> None:
+    app = app_factory()
+    payload = _run_payload(
+        text="Challenge today's infrastructure consensus",
+        streaming=True,
+    )
+    async with _client(app) as client:
+        response = await client.post("/run_sse", json=payload)
+
+    assert response.status_code == 200
+    assert response.headers["content-type"].startswith("text/event-stream")
+    assert response.headers["cache-control"] == "no-store"
+    assert response.headers["x-accel-buffering"] == "no"
+    frames = [
+        json.loads(line.removeprefix("data: "))
+        for line in response.text.splitlines()
+        if line.startswith("data: ")
+    ]
+    assert frames[0]["content"]["parts"][0]["functionCall"]["name"] == ("scan_hn_feed")
+    assert frames[1]["partial"] is True
+    assert frames[2]["partial"] is False
+    assert (
+        frames[2]["content"]["parts"][0]["text"]
+        == payload["newMessage"]["parts"][0]["text"]
+    )
+    assert frames[2]["actions"]["artifactDelta"] == {
+        "user:hn-dossier-hosted-agents.json": 2,
+        "user:hn-dossier-hosted-agents.md": 1,
+    }
+
+
+async def test_streamed_run_sanitizes_adk_errors(app_factory) -> None:
+    app = app_factory(stream_error=True)
+    async with _client(app) as client:
+        response = await client.post(
+            "/run_sse",
+            json=_run_payload(streaming=True),
+        )
+
+    assert response.status_code == 200
+    assert "private stream failure" not in response.text
+    assert "secret traceback" not in response.text
+    event = json.loads(response.text.removeprefix("data: "))
+    assert event["error"].startswith("The server could not complete this request.")
+    assert "Error reference:" in event["error"]
+
+
+async def test_session_stays_locked_until_stream_finishes(app_factory) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+    app = app_factory(stream_gate=(started, release))
+    payload = _run_payload(streaming=True)
+
+    async with _client(app) as client:
+        first_request = asyncio.create_task(client.post("/run_sse", json=payload))
+        await asyncio.wait_for(started.wait(), timeout=1)
+        second = await client.post("/run_sse", json=payload)
+        release.set()
+        first = await asyncio.wait_for(first_request, timeout=1)
+
+    assert first.status_code == 200
+    assert second.status_code == 409
+
+
+async def test_unhandled_run_error_returns_safe_json_500(app_factory) -> None:
+    app = app_factory(fail_run=True)
+    async with _client(app) as client:
+        response = await client.post("/run", json=_run_payload())
+
+    assert response.status_code == 500
+    detail = response.json()["detail"]
+    assert detail.startswith("The server could not complete this request.")
+    assert "Error reference:" in detail
+    assert "private test failure" not in detail
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
 @pytest.mark.parametrize(
     "change, expected",
     [
         ({"appName": "app"}, "appName"),
         ({"userId": "not-a-uuid"}, "UUID"),
-        ({"streaming": True}, "Streaming"),
+        ({"streaming": True}, "/run_sse"),
+        ({"streaming": "yes"}, "boolean"),
         ({"newMessage": {"role": "user", "parts": [{"text": ""}]}}, "empty"),
         (
             {
@@ -242,6 +399,15 @@ async def test_rejects_unsupported_public_run_payloads(
 
     assert response.status_code == 400
     assert expected in response.json()["detail"]
+
+
+async def test_stream_endpoint_requires_streaming_true(app_factory) -> None:
+    app = app_factory()
+    async with _client(app) as client:
+        response = await client.post("/run_sse", json=_run_payload())
+
+    assert response.status_code == 400
+    assert "streaming must be true" in response.json()["detail"]
 
 
 async def test_rejects_content_type_prompt_and_body_limits(app_factory) -> None:
@@ -312,6 +478,7 @@ async def test_allows_only_exact_versioned_dossier_artifacts(app_factory) -> Non
         apps = await client.get("/list-apps")
         docs = await client.get("/docs")
         stream = await client.post("/run_sse", json={})
+        other_stream = await client.post("/run_live", json={})
 
     assert markdown.status_code == 200
     assert markdown.json()["inlineData"]["mimeType"] == "text/markdown"
@@ -322,7 +489,8 @@ async def test_allows_only_exact_versioned_dossier_artifacts(app_factory) -> Non
     assert listing.status_code == 404
     assert apps.status_code == 404
     assert docs.status_code == 404
-    assert stream.status_code == 404
+    assert stream.status_code == 400
+    assert other_stream.status_code == 404
 
 
 def test_fixed_app_name_ignores_removed_environment_override(monkeypatch) -> None:

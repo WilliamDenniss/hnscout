@@ -6,7 +6,9 @@ dossiers as canonical JSON plus readable Markdown artifacts.
 
 The repository includes a guarded FastAPI application and a responsive browser
 interface for a temporary public demo. The UI and ADK API run in the same
-process and container; ADK's development web interface is not exposed.
+process and container. Model text streams into the active response over SSE,
+while tool names appear below the Hacker News scanning indicator until the
+response begins. ADK's development web interface is not exposed.
 
 ## What the agent does
 
@@ -90,9 +92,9 @@ runtime setting because the ADK package, sessions, and artifacts must use the
 same namespace.
 
 The public server accepts only the page, runtime configuration, health check,
-non-streaming text prompts, and exact read-only dossier artifact versions.
-Other ADK routes—including docs, app/session listings, mutation routes,
-streaming, and development tooling—return 404.
+validated text prompts through `/run` or `/run_sse`, and exact read-only dossier
+artifact versions. Other ADK routes—including docs, app/session listings,
+mutation routes, and development tooling—return 404.
 
 ## Programmatic runner and GCS artifacts
 
