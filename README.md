@@ -11,6 +11,9 @@ process and container; ADK's development web interface is not exposed.
 ## What the agent does
 
 - Scans the official HN `top`, `new`, `best`, `ask`, and `show` feeds.
+- Searches the Algolia HN index for topic-relevant stories that are no longer in
+  the leading live-feed slice, then verifies selected stories through the
+  official HN API.
 - Investigates bounded story and comment samples with sanitization, retries,
   caching, and explicit limits.
 - Challenges conclusions with disagreement and counterexamples instead of
@@ -72,8 +75,15 @@ Try prompts such as:
 - `HN_SCOUT_RATE_LIMIT`: Per-process prompts allowed per client IP. Default 10.
 - `HN_SCOUT_RATE_WINDOW_SECONDS`: Rate-limit window. Default 600 seconds.
 - `HOST` and `PORT`: Bind address and port. Defaults to `0.0.0.0:8080`.
-- `GOOGLE_API_KEY`, `HN_SCOUT_MODEL`, and `HN_SCOUT_HN_BASE_URL`: Server-only
-  agent settings.
+- `GOOGLE_API_KEY`, `HN_SCOUT_MODEL`, `HN_SCOUT_HN_BASE_URL`, and
+  `HN_SCOUT_HN_SEARCH_BASE_URL`: Server-only agent settings.
+- `HN_SCOUT_DEFAULT_STORY_LIMIT` and `HN_SCOUT_HARD_STORY_LIMIT`: Live-feed
+  results returned per scan. Defaults 75 and 200.
+- `HN_SCOUT_SCAN_CANDIDATE_MULTIPLIER` and
+  `HN_SCOUT_HARD_SCAN_CANDIDATE_LIMIT`: Candidate breadth before age and score
+  filtering. Defaults 4 and 500.
+- `HN_SCOUT_DEFAULT_SEARCH_LIMIT` and `HN_SCOUT_HARD_SEARCH_LIMIT`: Topic-search
+  results returned per query. Defaults 50 and 100.
 
 The app identity is fixed as `hn_signal_scout`; it is intentionally not a
 runtime setting because the ADK package, sessions, and artifacts must use the
@@ -138,6 +148,10 @@ live Hacker News access or a model API.
 
 - HN text is plain-text sanitized and treated as untrusted evidence.
 - Linked articles are not fetched.
+- Algolia search results are used only for discovery; cited stories and comments
+  are refetched from the official HN API.
+- Wide scans fetch candidates in batches and return completed batches with
+  explicit partial-result metadata if the total deadline is reached.
 - Prompts are text-only and limited to 2,000 characters and 16 KiB requests.
 - Default comment sampling is 30 comments to depth 3; hard maxima are 100 and 5.
 - HN child order is preserved but never described as a public vote ranking.

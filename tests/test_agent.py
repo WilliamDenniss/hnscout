@@ -10,6 +10,7 @@ def test_agent_exposes_vertical_slice_tools() -> None:
     assert app.name == "hn_signal_scout"
     assert tool_names == {
         "scan_hn",
+        "search_hn",
         "get_hn_story_bundle",
         "get_hn_updates",
         "create_hn_dossier",

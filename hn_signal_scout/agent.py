@@ -15,6 +15,7 @@ from hn_signal_scout.tools.hacker_news import (
     get_hn_story_bundle,
     get_hn_updates,
     scan_hn,
+    search_hn,
 )
 
 _INSTRUCTION = (Path(__file__).parent / "prompts" / "root_agent.md").read_text(
@@ -28,6 +29,7 @@ root_agent = Agent(
     instruction=_INSTRUCTION,
     tools=[
         scan_hn,
+        search_hn,
         get_hn_story_bundle,
         get_hn_updates,
         create_hn_dossier,

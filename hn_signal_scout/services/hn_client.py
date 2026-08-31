@@ -7,9 +7,9 @@ import json
 import logging
 import random
 import time
-from collections.abc import Awaitable, Callable, Sequence
+from collections.abc import Awaitable, Callable, Mapping, Sequence
 from datetime import UTC, datetime, timedelta
-from typing import Any
+from typing import Any, Literal
 
 import httpx
 
@@ -66,13 +66,15 @@ class HNClient:
         if self._owns_http_client:
             await self._http.aclose()
 
-    async def _get_json(self, path: str) -> Any:
+    async def _get_json(
+        self, path: str, *, params: Mapping[str, str | int] | None = None
+    ) -> Any:
         started = time.monotonic()
         last_error: Exception | None = None
         for attempt in range(self.settings.hn_retry_attempts):
             try:
                 async with self._semaphore:
-                    response = await self._http.get(path)
+                    response = await self._http.get(path, params=params)
                 if 400 <= response.status_code < 500:
                     response.raise_for_status()
                 if response.status_code >= 500:
@@ -198,46 +200,54 @@ class HNClient:
         self,
         feeds: list[str],
         *,
-        max_stories: int = 40,
+        max_stories: int | None = None,
         max_age_hours: int = 24,
         min_story_score: int | None = None,
     ) -> dict[str, Any]:
         """Return compact normalized stories from multiple official feeds."""
-        try:
-            return await asyncio.wait_for(
-                self._scan_hn(
-                    feeds,
-                    max_stories=max_stories,
-                    max_age_hours=max_age_hours,
-                    min_story_score=min_story_score,
-                ),
-                timeout=self.settings.hn_total_timeout_seconds,
-            )
-        except TimeoutError as exc:
-            raise HNClientError("HN scan exceeded its total timeout") from exc
+        return await self._scan_hn(
+            feeds,
+            max_stories=max_stories,
+            max_age_hours=max_age_hours,
+            min_story_score=min_story_score,
+        )
 
     async def _scan_hn(
         self,
         feeds: list[str],
         *,
-        max_stories: int,
+        max_stories: int | None,
         max_age_hours: int,
         min_story_score: int | None,
     ) -> dict[str, Any]:
+        deadline = (
+            asyncio.get_running_loop().time() + self.settings.hn_total_timeout_seconds
+        )
         invalid = sorted(set(feeds).difference(VALID_FEEDS))
         if invalid:
             raise ValueError(f"invalid HN feeds: {', '.join(invalid)}")
         selected_feeds = list(dict.fromkeys(feeds))
         if not selected_feeds:
             raise ValueError("at least one feed is required")
-        story_limit = min(max(1, max_stories), self.settings.hard_story_limit)
+        requested_story_limit = (
+            max_stories
+            if max_stories is not None
+            else self.settings.default_story_limit
+        )
+        story_limit = min(max(1, requested_story_limit), self.settings.hard_story_limit)
         age_hours = min(max(1, max_age_hours), 24 * 30)
         if min_story_score is not None:
             min_story_score = max(0, min_story_score)
 
-        raw_feeds = await asyncio.gather(
-            *(self._get_json(f"{feed}stories.json") for feed in selected_feeds)
-        )
+        try:
+            raw_feeds = await asyncio.wait_for(
+                asyncio.gather(
+                    *(self._get_json(f"{feed}stories.json") for feed in selected_feeds)
+                ),
+                timeout=max(0, deadline - asyncio.get_running_loop().time()),
+            )
+        except TimeoutError as exc:
+            raise HNClientError("HN scan exceeded its total timeout") from exc
         feed_ids: dict[str, list[int]] = {}
         memberships: dict[int, list[str]] = {}
         for feed, payload in zip(selected_feeds, raw_feeds, strict=True):
@@ -246,7 +256,10 @@ class HNClient:
             for item_id in ids:
                 memberships.setdefault(item_id, []).append(feed)
 
-        candidate_limit = min(self.settings.hard_story_limit * 3, story_limit * 3)
+        candidate_limit = min(
+            self.settings.hard_scan_candidate_limit,
+            story_limit * self.settings.scan_candidate_multiplier,
+        )
         candidates: list[int] = []
         seen: set[int] = set()
         offset = 0
@@ -268,7 +281,20 @@ class HNClient:
             offset += 1
 
         cache: dict[int, dict[str, Any] | None] = {}
-        items = await self._get_items(candidates, cache)
+        candidate_fetch_timed_out = False
+        batch_size = max(1, self.settings.hn_concurrency * 2)
+        for offset in range(0, len(candidates), batch_size):
+            remaining = deadline - asyncio.get_running_loop().time()
+            if remaining <= 0:
+                candidate_fetch_timed_out = True
+                break
+            batch = candidates[offset : offset + batch_size]
+            try:
+                await asyncio.wait_for(self._get_items(batch, cache), timeout=remaining)
+            except TimeoutError:
+                candidate_fetch_timed_out = True
+                break
+        items = [cache[item_id] for item_id in candidates if item_id in cache]
         cutoff = self._now() - timedelta(hours=age_hours)
         stories: list[dict[str, Any]] = []
         for item in items:
@@ -295,13 +321,18 @@ class HNClient:
         result = {
             "source": "official_hacker_news_firebase_api",
             "untrusted_content": True,
+            "partial": candidate_fetch_timed_out,
             "fetched_at": fetched_at,
             "feeds": selected_feeds,
             "stories": stories,
             "metadata": {
                 "requested_max_stories": max_stories,
+                "default_max_stories": self.settings.default_story_limit,
                 "applied_max_stories": story_limit,
+                "candidate_limit": candidate_limit,
                 "candidates_deduplicated": len(candidates),
+                "candidate_items_fetched": len(cache),
+                "candidate_fetch_timed_out": candidate_fetch_timed_out,
                 "stories_returned": len(stories),
                 "max_age_hours": age_hours,
                 "comment_ordering": "not_applicable_no_comments_returned",
@@ -312,7 +343,144 @@ class HNClient:
             extra={
                 "feeds": selected_feeds,
                 "candidates_deduplicated": len(candidates),
+                "candidate_items_fetched": len(cache),
+                "candidate_fetch_timed_out": candidate_fetch_timed_out,
                 "stories_returned": len(stories),
+                "model_result_bytes": len(json.dumps(result).encode()),
+            },
+        )
+        return result
+
+    async def search_hn(
+        self,
+        query: str,
+        *,
+        max_results: int | None = None,
+        max_age_days: int = 30,
+        min_points: int | None = None,
+        sort_by: Literal["relevance", "date"] = "relevance",
+    ) -> dict[str, Any]:
+        """Search the HN Algolia index for bounded story discovery."""
+        try:
+            return await asyncio.wait_for(
+                self._search_hn(
+                    query,
+                    max_results=max_results,
+                    max_age_days=max_age_days,
+                    min_points=min_points,
+                    sort_by=sort_by,
+                ),
+                timeout=self.settings.hn_total_timeout_seconds,
+            )
+        except TimeoutError as exc:
+            raise HNClientError("HN search exceeded its total timeout") from exc
+
+    async def _search_hn(
+        self,
+        query: str,
+        *,
+        max_results: int | None,
+        max_age_days: int,
+        min_points: int | None,
+        sort_by: Literal["relevance", "date"],
+    ) -> dict[str, Any]:
+        clean_query = " ".join(query.split())
+        if not clean_query:
+            raise ValueError("search query must not be empty")
+        if len(clean_query) > 200:
+            raise ValueError("search query must be at most 200 characters")
+        if sort_by not in {"relevance", "date"}:
+            raise ValueError("sort_by must be relevance or date")
+
+        requested_result_limit = (
+            max_results
+            if max_results is not None
+            else self.settings.default_search_limit
+        )
+        result_limit = min(
+            max(1, requested_result_limit), self.settings.hard_search_limit
+        )
+        age_days = min(max(1, max_age_days), self.settings.hard_search_age_days)
+        minimum_points = max(0, min_points) if min_points is not None else None
+        cutoff = int((self._now() - timedelta(days=age_days)).timestamp())
+        numeric_filters = [f"created_at_i>{cutoff}"]
+        if minimum_points is not None:
+            numeric_filters.append(f"points>={minimum_points}")
+
+        endpoint = "search_by_date" if sort_by == "date" else "search"
+        payload = await self._get_json(
+            f"{self.settings.hn_search_base_url}/{endpoint}",
+            params={
+                "query": clean_query,
+                "tags": "story",
+                "numericFilters": ",".join(numeric_filters),
+                "hitsPerPage": result_limit,
+                "page": 0,
+            },
+        )
+        if not isinstance(payload, dict) or not isinstance(payload.get("hits"), list):
+            raise HNClientError("HN search returned an invalid response")
+
+        stories: list[dict[str, Any]] = []
+        for hit in payload["hits"][:result_limit]:
+            if not isinstance(hit, dict):
+                continue
+            raw_id = hit.get("objectID")
+            if not isinstance(raw_id, (str, int)):
+                continue
+            try:
+                story_id = int(raw_id)
+            except ValueError:
+                continue
+            title = html_to_plain_text(hit.get("title"), limit=500)
+            if not title:
+                continue
+            created_at_i = hit.get("created_at_i")
+            stories.append(
+                {
+                    "id": story_id,
+                    "title": title,
+                    "author": hit.get("author"),
+                    "created_at": (
+                        _utc_iso(created_at_i)
+                        if isinstance(created_at_i, (int, float))
+                        else None
+                    ),
+                    "url": hit.get("url"),
+                    "hn_url": f"https://news.ycombinator.com/item?id={story_id}",
+                    "score": hit.get("points"),
+                    "descendants": hit.get("num_comments", 0),
+                }
+            )
+
+        result = {
+            "source": "algolia_hn_search_api",
+            "untrusted_content": True,
+            "discovery_only": True,
+            "verification_note": (
+                "Refetch selected story IDs with get_hn_story_bundle before citing."
+            ),
+            "fetched_at": self._now().isoformat().replace("+00:00", "Z"),
+            "query": clean_query,
+            "stories": stories,
+            "metadata": {
+                "sort_by": sort_by,
+                "requested_max_results": max_results,
+                "default_max_results": self.settings.default_search_limit,
+                "applied_max_results": result_limit,
+                "max_age_days": age_days,
+                "min_points": minimum_points,
+                "stories_returned": len(stories),
+                "total_matches": payload.get("nbHits"),
+                "pages_available": payload.get("nbPages"),
+            },
+        }
+        logger.info(
+            "hn_search_completed",
+            extra={
+                "query": clean_query,
+                "stories_returned": len(stories),
+                "total_matches": payload.get("nbHits"),
                 "model_result_bytes": len(json.dumps(result).encode()),
             },
         )

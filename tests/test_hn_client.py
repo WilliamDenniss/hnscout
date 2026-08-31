@@ -47,7 +47,90 @@ async def test_scan_deduplicates_feeds_and_filters_old_stories(
     assert result["stories"][0]["feeds"] == ["top", "new"]
     assert result["stories"][0]["title"] == "Agent & sandbox research"
     assert result["metadata"]["candidates_deduplicated"] == 3
+    assert result["metadata"]["applied_max_stories"] == 10
+    assert result["metadata"]["candidate_limit"] == 40
     assert result["untrusted_content"] is True
+
+
+@pytest.mark.asyncio
+async def test_search_finds_topic_stories_beyond_feed_slice() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.host == "hn.algolia.com"
+        assert request.url.path == "/api/v1/search_by_date"
+        assert request.url.params["query"] == "hosted coding agents"
+        assert request.url.params["tags"] == "story"
+        assert request.url.params["hitsPerPage"] == "2"
+        assert "points>=10" in request.url.params["numericFilters"]
+        return httpx.Response(
+            200,
+            json={
+                "hits": [
+                    {
+                        "objectID": "42",
+                        "title": "Hosted &amp; inspectable agents",
+                        "author": "alice",
+                        "created_at_i": 1788019000,
+                        "url": "https://example.test/agents",
+                        "points": 88,
+                        "num_comments": 17,
+                    },
+                    {
+                        "objectID": "not-an-id",
+                        "title": "Skipped malformed hit",
+                    },
+                ],
+                "nbHits": 73,
+                "nbPages": 37,
+            },
+        )
+
+    client, http = make_client(httpx.MockTransport(handler))
+    try:
+        result = await client.search_hn(
+            " hosted   coding agents ",
+            max_results=2,
+            max_age_days=60,
+            min_points=10,
+            sort_by="date",
+        )
+    finally:
+        await http.aclose()
+
+    assert result["source"] == "algolia_hn_search_api"
+    assert result["discovery_only"] is True
+    assert result["stories"] == [
+        {
+            "id": 42,
+            "title": "Hosted & inspectable agents",
+            "author": "alice",
+            "created_at": "2026-08-29T15:56:40Z",
+            "url": "https://example.test/agents",
+            "hn_url": "https://news.ycombinator.com/item?id=42",
+            "score": 88,
+            "descendants": 17,
+        }
+    ]
+    assert result["metadata"]["total_matches"] == 73
+
+
+@pytest.mark.asyncio
+async def test_search_applies_operator_default_and_hard_result_limits() -> None:
+    def handler(request: httpx.Request) -> httpx.Response:
+        assert request.url.params["hitsPerPage"] == "3"
+        return httpx.Response(200, json={"hits": [], "nbHits": 0, "nbPages": 0})
+
+    http = httpx.AsyncClient(transport=httpx.MockTransport(handler))
+    client = HNClient(
+        settings=Settings(default_search_limit=3, hard_search_limit=3),
+        http_client=http,
+        now=lambda: datetime(2026, 8, 29, 20, 0, tzinfo=UTC),
+    )
+    try:
+        result = await client.search_hn("agents", max_results=100)
+    finally:
+        await http.aclose()
+
+    assert result["metadata"]["applied_max_results"] == 3
 
 
 @pytest.mark.asyncio
@@ -150,6 +233,26 @@ class SlowTransport(httpx.AsyncBaseTransport):
         return httpx.Response(200, json=[])
 
 
+class PartiallySlowScanTransport(httpx.AsyncBaseTransport):
+    async def handle_async_request(self, request: httpx.Request) -> httpx.Response:
+        if request.url.path.endswith("topstories.json"):
+            return httpx.Response(200, json=list(range(1, 11)))
+        item_id = int(request.url.path.removesuffix(".json").rsplit("/", 1)[1])
+        await asyncio.sleep(0.03)
+        return httpx.Response(
+            200,
+            json={
+                "by": "alice",
+                "descendants": 0,
+                "id": item_id,
+                "score": 10,
+                "time": 1788020000,
+                "title": f"Story {item_id}",
+                "type": "story",
+            },
+        )
+
+
 @pytest.mark.asyncio
 async def test_total_invocation_timeout_is_enforced() -> None:
     http = httpx.AsyncClient(
@@ -163,3 +266,62 @@ async def test_total_invocation_timeout_is_enforced() -> None:
             await client.scan_hn(["top"])
     finally:
         await http.aclose()
+
+
+@pytest.mark.asyncio
+async def test_scan_returns_completed_batches_when_candidate_fetch_times_out() -> None:
+    http = httpx.AsyncClient(
+        base_url="https://hacker-news.firebaseio.com/v0/",
+        transport=PartiallySlowScanTransport(),
+    )
+    client = HNClient(
+        settings=Settings(
+            hn_total_timeout_seconds=0.1,
+            hn_concurrency=1,
+            default_story_limit=10,
+            hard_story_limit=10,
+            scan_candidate_multiplier=1,
+            hard_scan_candidate_limit=10,
+        ),
+        http_client=http,
+        now=lambda: datetime(2026, 8, 29, 20, 0, tzinfo=UTC),
+    )
+    try:
+        result = await client.scan_hn(["top"])
+    finally:
+        await http.aclose()
+
+    assert 0 < len(result["stories"]) < 10
+    assert result["partial"] is True
+    assert result["metadata"]["candidate_fetch_timed_out"] is True
+    assert result["metadata"]["candidate_items_fetched"] == len(result["stories"])
+
+
+def test_discovery_limits_load_from_environment(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HN_SCOUT_DEFAULT_STORY_LIMIT", "90")
+    monkeypatch.setenv("HN_SCOUT_HARD_STORY_LIMIT", "240")
+    monkeypatch.setenv("HN_SCOUT_SCAN_CANDIDATE_MULTIPLIER", "5")
+    monkeypatch.setenv("HN_SCOUT_HARD_SCAN_CANDIDATE_LIMIT", "600")
+    monkeypatch.setenv("HN_SCOUT_DEFAULT_SEARCH_LIMIT", "60")
+    monkeypatch.setenv("HN_SCOUT_HARD_SEARCH_LIMIT", "120")
+
+    configured = Settings.from_env()
+
+    assert configured.default_story_limit == 90
+    assert configured.hard_story_limit == 240
+    assert configured.scan_candidate_multiplier == 5
+    assert configured.hard_scan_candidate_limit == 600
+    assert configured.default_search_limit == 60
+    assert configured.hard_search_limit == 120
+
+
+def test_discovery_defaults_cannot_exceed_hard_limits(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("HN_SCOUT_DEFAULT_STORY_LIMIT", "201")
+    monkeypatch.setenv("HN_SCOUT_HARD_STORY_LIMIT", "200")
+
+    with pytest.raises(RuntimeError, match="DEFAULT_STORY_LIMIT"):
+        Settings.from_env()
