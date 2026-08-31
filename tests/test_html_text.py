@@ -1,4 +1,4 @@
-from app.util.html_text import html_to_plain_text
+from hn_signal_scout.util.html_text import html_to_plain_text
 
 
 def test_html_is_decoded_and_stripped() -> None:

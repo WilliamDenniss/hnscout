@@ -7,8 +7,8 @@ from typing import Any
 import httpx
 import pytest
 
-from app.config import Settings
-from app.services.hn_client import HNClient, HNClientError
+from hn_signal_scout.config import Settings
+from hn_signal_scout.services.hn_client import HNClient, HNClientError
 
 
 def make_client(

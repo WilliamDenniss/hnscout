@@ -9,8 +9,8 @@ from typing import Any, Protocol
 from google.genai import types
 from pydantic import ValidationError
 
-from app.models import Dossier, DossierSummary, LoadedDossier, SavedDossier
-from app.services.dossier_renderer import render_dossier_markdown
+from hn_signal_scout.models import Dossier, DossierSummary, LoadedDossier, SavedDossier
+from hn_signal_scout.services.dossier_renderer import render_dossier_markdown
 
 logger = logging.getLogger(__name__)
 

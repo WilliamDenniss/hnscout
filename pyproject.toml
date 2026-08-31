@@ -7,14 +7,17 @@ name = "hn-signal-scout"
 version = "0.1.0"
 description = "An ADK agent that researches Hacker News signals and stores living dossiers as artifacts."
 readme = "README.md"
-requires-python = ">=3.11"
+requires-python = ">=3.12,<3.13"
 dependencies = [
-  "google-adk[gcp]>=2.0.0,<3.0.0",
+  "fastapi>=0.141.0,<1.0.0",
+  "google-adk[gcp]==2.8.0",
   "httpx>=0.28.0,<1.0.0",
   "pydantic>=2.10.0,<3.0.0",
+  "python-dotenv>=1.2.0,<2.0.0",
+  "uvicorn>=0.52.0,<1.0.0",
 ]
 
-[project.optional-dependencies]
+[dependency-groups]
 dev = [
   "mypy>=1.15.0,<2.0.0",
   "pytest>=8.3.0,<10.0.0",
@@ -23,7 +26,7 @@ dev = [
 ]
 
 [tool.hatch.build.targets.wheel]
-packages = ["app"]
+packages = ["hn_signal_scout", "web"]
 
 [tool.pytest.ini_options]
 addopts = "-q"
@@ -33,15 +36,15 @@ testpaths = ["tests"]
 
 [tool.ruff]
 line-length = 88
-target-version = "py311"
+target-version = "py312"
 
 [tool.ruff.lint]
 select = ["E", "F", "I", "UP", "B", "ASYNC"]
 
 [tool.mypy]
-python_version = "3.11"
+python_version = "3.12"
 check_untyped_defs = true
 disallow_untyped_defs = true
 warn_return_any = true
 warn_unused_ignores = true
-packages = ["app"]
+packages = ["hn_signal_scout", "web"]

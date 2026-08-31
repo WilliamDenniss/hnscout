@@ -4,8 +4,8 @@ from __future__ import annotations
 
 from typing import Any
 
-from app.config import settings
-from app.services.hn_client import HNClient, HNClientError
+from hn_signal_scout.config import settings
+from hn_signal_scout.services.hn_client import HNClient, HNClientError
 
 
 async def scan_hn(

@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from html import escape
 
-from app.models import Dossier, EvidenceItem, SourceRef
+from hn_signal_scout.models import Dossier, EvidenceItem, SourceRef
 
 
 def _text(value: str) -> str:

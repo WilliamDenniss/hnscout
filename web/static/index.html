@@ -1,0 +1,1177 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1">
+    <meta name="description" content="Research current Hacker News discussions, challenge the consensus, and save evidence-backed dossiers with HN Signal Scout.">
+    <meta property="og:title" content="HN Signal Scout">
+    <meta property="og:description" content="Find the signal in current Hacker News discussions and save evidence-backed research dossiers.">
+    <meta property="og:type" content="website">
+    <meta name="twitter:card" content="summary">
+    <meta name="twitter:title" content="HN Signal Scout">
+    <meta name="twitter:description" content="Evidence-driven research across current Hacker News discussions.">
+    <title>HN Signal Scout</title>
+    <style>
+      :root {
+        color-scheme: light;
+        --paper: #f6f2ea;
+        --paper-strong: #fffdf8;
+        --ink: #191816;
+        --muted: #6c675e;
+        --line: #d8d1c5;
+        --line-dark: #aaa195;
+        --orange: #ff5c00;
+        --orange-dark: #c84400;
+        --orange-pale: #fff0e6;
+        --green: #1d6b52;
+        --red: #a83426;
+        --shadow: 0 20px 60px rgba(39, 31, 20, 0.12);
+      }
+
+      * { box-sizing: border-box; }
+
+      html { background: #e8e1d6; }
+
+      body {
+        margin: 0;
+        min-height: 100vh;
+        color: var(--ink);
+        background:
+          linear-gradient(rgba(90, 76, 56, 0.055) 1px, transparent 1px),
+          linear-gradient(90deg, rgba(90, 76, 56, 0.04) 1px, transparent 1px),
+          var(--paper);
+        background-size: 28px 28px;
+        font-family: Inter, ui-sans-serif, system-ui, -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif;
+      }
+
+      button, textarea { font: inherit; }
+      button, a { -webkit-tap-highlight-color: transparent; }
+
+      .shell {
+        width: min(1060px, calc(100% - 32px));
+        min-height: 100vh;
+        margin: 0 auto;
+        padding: 24px 0 34px;
+        display: grid;
+        grid-template-rows: auto minmax(430px, 1fr) auto;
+        gap: 14px;
+      }
+
+      header {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 20px;
+        padding: 0 2px;
+      }
+
+      .brand { display: flex; align-items: center; gap: 12px; min-width: 0; }
+
+      .mark {
+        width: 43px;
+        height: 43px;
+        flex: 0 0 auto;
+        display: grid;
+        place-items: center;
+        color: #fff;
+        background: var(--orange);
+        border: 2px solid var(--ink);
+        box-shadow: 4px 4px 0 var(--ink);
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 24px;
+        font-weight: 800;
+      }
+
+      h1 {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: 22px;
+        letter-spacing: -0.01em;
+      }
+
+      .tagline { margin: 2px 0 0; color: var(--muted); font-size: 13px; }
+
+      .secondary {
+        flex: 0 0 auto;
+        border: 1px solid var(--line-dark);
+        padding: 9px 13px;
+        color: var(--ink);
+        background: rgba(255, 253, 248, 0.72);
+        cursor: pointer;
+        font-size: 13px;
+        font-weight: 650;
+      }
+
+      .secondary:hover { border-color: var(--ink); background: var(--paper-strong); }
+      .secondary:focus-visible, .prompt-chip:focus-visible, .send:focus-visible,
+      .artifact-action:focus-visible, .expand-report:focus-visible, textarea:focus-visible {
+        outline: 3px solid rgba(255, 92, 0, 0.35);
+        outline-offset: 2px;
+      }
+
+      .conversation {
+        min-height: 0;
+        overflow-y: auto;
+        padding: 26px;
+        border: 1px solid var(--line-dark);
+        background: rgba(255, 253, 248, 0.94);
+        box-shadow: var(--shadow);
+      }
+
+      .welcome {
+        max-width: 770px;
+        margin: clamp(38px, 8vh, 92px) auto 0;
+        text-align: center;
+      }
+
+      .eyebrow {
+        margin: 0 0 12px;
+        color: var(--orange-dark);
+        font-size: 11px;
+        font-weight: 800;
+        letter-spacing: 0.14em;
+        text-transform: uppercase;
+      }
+
+      .welcome h2 {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: clamp(34px, 6vw, 56px);
+        line-height: 0.98;
+        letter-spacing: -0.035em;
+      }
+
+      .welcome > p:not(.eyebrow) {
+        max-width: 640px;
+        margin: 18px auto 0;
+        color: var(--muted);
+        font-size: 15px;
+        line-height: 1.65;
+      }
+
+      .prompts {
+        margin-top: 28px;
+        display: grid;
+        grid-template-columns: repeat(2, minmax(0, 1fr));
+        gap: 9px;
+        text-align: left;
+      }
+
+      .prompt-chip {
+        position: relative;
+        min-height: 54px;
+        border: 1px solid var(--line);
+        padding: 11px 37px 11px 13px;
+        color: #39352f;
+        background: #fbf8f1;
+        cursor: pointer;
+        line-height: 1.35;
+        text-align: left;
+      }
+
+      .prompt-chip::after {
+        content: "↗";
+        position: absolute;
+        top: 50%;
+        right: 13px;
+        color: var(--orange-dark);
+        transform: translateY(-50%);
+        font-weight: 800;
+      }
+
+      .prompt-chip:hover { border-color: var(--orange); background: var(--orange-pale); }
+
+      .message { display: flex; margin: 0 0 18px; }
+      .message.user { justify-content: flex-end; }
+
+      .bubble {
+        max-width: min(790px, 88%);
+        padding: 13px 15px;
+        overflow-wrap: anywhere;
+        line-height: 1.56;
+      }
+
+      .user .bubble {
+        color: #fff;
+        background: #342f29;
+        border-right: 4px solid var(--orange);
+      }
+
+      .agent .bubble {
+        border-left: 4px solid var(--orange);
+        background: #f5efe5;
+      }
+
+      .markdown { white-space: normal; }
+      .markdown > :first-child { margin-top: 0; }
+      .markdown > :last-child { margin-bottom: 0; }
+      .markdown p { margin: 0.72em 0; }
+      .markdown h1, .markdown h2, .markdown h3,
+      .markdown h4, .markdown h5, .markdown h6 {
+        margin: 1.05em 0 0.45em;
+        font-family: Georgia, "Times New Roman", serif;
+        line-height: 1.18;
+      }
+      .markdown h1 { font-size: 1.55em; }
+      .markdown h2 { font-size: 1.32em; }
+      .markdown h3 { font-size: 1.15em; }
+      .markdown h4, .markdown h5, .markdown h6 { font-size: 1em; }
+      .markdown ul, .markdown ol { margin: 0.7em 0; padding-left: 1.55em; }
+      .markdown li { margin: 0.3em 0; }
+      .markdown blockquote {
+        margin: 0.8em 0;
+        padding: 0.15em 0 0.15em 0.95em;
+        border-left: 3px solid var(--line-dark);
+        color: #575149;
+      }
+      .markdown code {
+        border: 1px solid #d9d0c3;
+        padding: 0.12em 0.34em;
+        background: #eee7dc;
+        color: #6e2c0b;
+        font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+        font-size: 0.9em;
+      }
+      .markdown pre {
+        max-width: 100%;
+        overflow-x: auto;
+        margin: 0.8em 0;
+        padding: 12px 13px;
+        border: 1px solid #d1c7b8;
+        background: #ebe3d7;
+      }
+      .markdown pre code { border: 0; padding: 0; background: transparent; white-space: pre; }
+      .markdown a { color: #a63d00; text-decoration-thickness: 1px; text-underline-offset: 2px; }
+      .markdown a:hover { color: var(--orange); }
+      .markdown hr { margin: 1.1em 0; border: 0; border-top: 1px solid var(--line); }
+      .table-scroll { max-width: 100%; overflow-x: auto; margin: 0.85em 0; }
+      .markdown table { width: 100%; border-collapse: collapse; font-size: 0.92em; }
+      .markdown th, .markdown td { padding: 7px 9px; border: 1px solid var(--line); text-align: left; }
+      .markdown th { background: #ece4d8; }
+
+      .attachments { width: min(850px, 100%); margin: -5px 0 24px; }
+
+      .dossier-card {
+        border: 1px solid #ad9f8d;
+        background: var(--paper-strong);
+        box-shadow: 7px 7px 0 #e3d8c8;
+      }
+
+      .dossier-head {
+        display: grid;
+        grid-template-columns: minmax(0, 1fr) auto;
+        gap: 18px;
+        padding: 17px 18px;
+        border-bottom: 1px solid var(--line);
+        background: #f2eadf;
+      }
+
+      .dossier-kicker {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+        margin: 0 0 6px;
+        color: var(--orange-dark);
+        font-size: 10px;
+        font-weight: 850;
+        letter-spacing: 0.13em;
+        text-transform: uppercase;
+      }
+
+      .dossier-kicker::before { content: ""; width: 18px; height: 3px; background: var(--orange); }
+
+      .dossier-title {
+        margin: 0;
+        font-family: Georgia, "Times New Roman", serif;
+        font-size: clamp(21px, 3vw, 29px);
+        line-height: 1.12;
+      }
+
+      .dossier-stats {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 7px 12px;
+        margin-top: 9px;
+        color: var(--muted);
+        font-size: 12px;
+      }
+
+      .confidence {
+        min-width: 78px;
+        align-self: start;
+        padding: 8px 10px;
+        border: 1px solid #d0bca7;
+        color: #78310c;
+        background: var(--orange-pale);
+        text-align: center;
+      }
+
+      .confidence strong { display: block; font-size: 18px; }
+      .confidence span { font-size: 9px; font-weight: 800; letter-spacing: 0.1em; text-transform: uppercase; }
+
+      .report-wrap { position: relative; border-bottom: 1px solid var(--line); }
+
+      .report {
+        max-height: 430px;
+        overflow: hidden;
+        padding: 20px 20px 58px;
+      }
+
+      .report.expanded { max-height: none; }
+      .report:not(.expanded)::after {
+        content: "";
+        position: absolute;
+        right: 0;
+        bottom: 0;
+        left: 0;
+        height: 105px;
+        pointer-events: none;
+        background: linear-gradient(transparent, var(--paper-strong) 74%);
+      }
+
+      .expand-report {
+        position: absolute;
+        z-index: 1;
+        left: 50%;
+        bottom: 14px;
+        transform: translateX(-50%);
+        border: 1px solid var(--line-dark);
+        padding: 7px 11px;
+        color: var(--ink);
+        background: var(--paper-strong);
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 700;
+      }
+
+      .artifact-status {
+        margin: 0;
+        padding: 14px 18px;
+        color: var(--muted);
+        background: #faf6ef;
+        font-size: 13px;
+      }
+      .artifact-status.error { color: var(--red); }
+
+      .dossier-actions {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 9px;
+        padding: 12px 15px;
+      }
+
+      .artifact-action {
+        border: 1px solid var(--line-dark);
+        padding: 7px 10px;
+        color: var(--ink);
+        background: transparent;
+        cursor: pointer;
+        font-size: 12px;
+        font-weight: 700;
+        text-decoration: none;
+      }
+      .artifact-action:hover { border-color: var(--orange); color: var(--orange-dark); }
+      .artifact-filename { margin-left: auto; color: var(--muted); font-family: ui-monospace, monospace; font-size: 10px; }
+
+      .thinking { color: var(--muted); font-size: 13px; padding: 0 4px 17px; }
+      .thinking::before { content: ""; display: inline-block; width: 7px; height: 7px; margin-right: 8px; background: var(--orange); }
+      .thinking::after { content: ""; animation: dots 1.2s steps(4, end) infinite; }
+      @keyframes dots { 0% { content: ""; } 25% { content: "."; } 50% { content: ".."; } 75%, 100% { content: "..."; } }
+
+      .composer {
+        padding: 11px 12px 8px;
+        border: 1px solid var(--line-dark);
+        background: rgba(255, 253, 248, 0.97);
+        box-shadow: 0 12px 35px rgba(39, 31, 20, 0.1);
+      }
+
+      .composer-row { display: flex; align-items: flex-end; gap: 9px; }
+      textarea {
+        flex: 1;
+        min-height: 48px;
+        max-height: 160px;
+        resize: none;
+        border: 0;
+        outline: 0;
+        padding: 12px 9px;
+        color: var(--ink);
+        background: transparent;
+        line-height: 1.45;
+      }
+      textarea::placeholder { color: #8a8277; }
+
+      .send {
+        width: 48px;
+        height: 48px;
+        flex: 0 0 auto;
+        border: 2px solid var(--ink);
+        color: #fff;
+        background: var(--orange);
+        cursor: pointer;
+        font-size: 20px;
+        font-weight: 900;
+        box-shadow: 3px 3px 0 var(--ink);
+      }
+      .send:hover { background: #ed5100; }
+      .send:active { transform: translate(2px, 2px); box-shadow: 1px 1px 0 var(--ink); }
+      .send:disabled, textarea:disabled, button:disabled { opacity: 0.5; cursor: not-allowed; }
+
+      .fine-print { margin: 7px 4px 0; color: #81796e; font-size: 10px; text-align: center; }
+      .error { color: var(--red); }
+
+      .reader {
+        width: min(900px, calc(100% - 28px));
+        height: min(88dvh, 920px);
+        max-width: none;
+        max-height: none;
+        padding: 0;
+        border: 1px solid var(--line-dark);
+        color: var(--ink);
+        background: var(--paper-strong);
+        box-shadow: 0 24px 100px rgba(0, 0, 0, 0.3);
+      }
+      .reader::backdrop { background: rgba(31, 27, 22, 0.72); backdrop-filter: blur(3px); }
+      .reader[open] { display: grid; grid-template-rows: auto minmax(0, 1fr); }
+      .reader-head {
+        display: flex;
+        align-items: center;
+        justify-content: space-between;
+        gap: 16px;
+        padding: 14px 16px;
+        border-bottom: 1px solid var(--line);
+        background: #f2eadf;
+      }
+      .reader-title { margin: 0; font-family: Georgia, "Times New Roman", serif; font-size: 20px; }
+      .reader-close {
+        width: 34px;
+        height: 34px;
+        border: 1px solid var(--line-dark);
+        color: var(--ink);
+        background: var(--paper-strong);
+        cursor: pointer;
+        font-size: 21px;
+      }
+      .reader-body { overflow: auto; padding: clamp(20px, 5vw, 46px); }
+
+      @media (max-width: 700px) {
+        .shell { width: min(100% - 14px, 1060px); padding: 10px 0 18px; gap: 9px; }
+        .tagline { display: none; }
+        .mark { width: 38px; height: 38px; box-shadow: 3px 3px 0 var(--ink); }
+        h1 { font-size: 18px; }
+        .secondary { padding: 8px 10px; }
+        .conversation { padding: 15px; }
+        .welcome { margin-top: 34px; }
+        .prompts { grid-template-columns: 1fr; }
+        .bubble { max-width: 96%; }
+        .dossier-head { grid-template-columns: 1fr; }
+        .confidence { justify-self: start; }
+        .artifact-filename { width: 100%; margin: 4px 0 0; overflow-wrap: anywhere; }
+        .reader { width: 100%; height: 100dvh; border: 0; }
+      }
+
+      @media (prefers-reduced-motion: reduce) {
+        .thinking::after { animation: none; content: "…"; }
+      }
+    </style>
+  </head>
+  <body>
+    <main class="shell">
+      <header>
+        <div class="brand">
+          <div class="mark" aria-hidden="true">Y</div>
+          <div>
+            <h1>HN Signal Scout</h1>
+            <p class="tagline">Evidence-driven research across current Hacker News discussions</p>
+          </div>
+        </div>
+        <button id="new-conversation" class="secondary" type="button">New conversation</button>
+      </header>
+
+      <section id="conversation" class="conversation" aria-live="polite">
+        <div id="welcome" class="welcome">
+          <p class="eyebrow">Current conversations · challenged conclusions</p>
+          <h2>Find the signal in the noise.</h2>
+          <p>Scout current Hacker News feeds, inspect bounded comment threads, test a thesis against disagreement, and save the result as a versioned research dossier.</p>
+          <div class="prompts">
+            <button class="prompt-chip" type="button">What shifts on HN today matter to cloud infrastructure teams?</button>
+            <button class="prompt-chip" type="button">Find three non-obvious developer-tool trends and challenge each conclusion.</button>
+            <button class="prompt-chip" type="button">What are HN commenters getting wrong about AI coding agents today?</button>
+            <button class="prompt-chip" type="button">Track whether developers are becoming more receptive to hosted coding agents.</button>
+            <button class="prompt-chip" type="button">Compare the strongest argument and counterargument around local-first software on HN.</button>
+            <button class="prompt-chip" type="button">List my saved HN dossiers.</button>
+          </div>
+        </div>
+      </section>
+
+      <form id="composer" class="composer">
+        <div class="composer-row">
+          <textarea id="prompt" rows="1" placeholder="Ask about current Hacker News signals…" aria-label="Message HN Signal Scout" required></textarea>
+          <button id="send" class="send" type="submit" aria-label="Send message">↑</button>
+        </div>
+        <p class="fine-print">Temporary public demo. HN content is sampled untrusted evidence; linked articles are not fetched. Do not submit sensitive data. Conversations and dossiers may reset.</p>
+      </form>
+    </main>
+
+    <dialog id="report-reader" class="reader" aria-labelledby="reader-title">
+      <div class="reader-head">
+        <h2 id="reader-title" class="reader-title">Research dossier</h2>
+        <button id="reader-close" class="reader-close" type="button" aria-label="Close dossier">×</button>
+      </div>
+      <article id="reader-body" class="reader-body markdown"></article>
+    </dialog>
+
+    <script>
+      (() => {
+        "use strict";
+
+        const conversation = document.querySelector("#conversation");
+        const welcome = document.querySelector("#welcome");
+        const form = document.querySelector("#composer");
+        const prompt = document.querySelector("#prompt");
+        const send = document.querySelector("#send");
+        const newConversation = document.querySelector("#new-conversation");
+        const reportReader = document.querySelector("#report-reader");
+        const readerTitle = document.querySelector("#reader-title");
+        const readerBody = document.querySelector("#reader-body");
+        const readerClose = document.querySelector("#reader-close");
+        const renderedArtifacts = new Set();
+        const objectUrls = [];
+        let config = null;
+        let busy = false;
+
+        const sessionKey = "hn-signal-scout-session-id";
+        const userKey = "hn-signal-scout-user-id";
+        const dossierPattern = /^user:hn-dossier-([a-z0-9]+(?:-[a-z0-9]+)*)\.(json|md)$/;
+
+        function storedUuid(key) {
+          let value = sessionStorage.getItem(key);
+          if (!value) {
+            value = crypto.randomUUID();
+            sessionStorage.setItem(key, value);
+          }
+          return value;
+        }
+
+        function apiUrl(path) {
+          const base = (config.apiBaseUrl || window.location.origin).replace(/\/$/, "");
+          return `${base}${path}`;
+        }
+
+        function scrollToBottom() {
+          conversation.scrollTop = conversation.scrollHeight;
+        }
+
+        function appendPlainText(parent, source) {
+          parent.append(document.createTextNode(String(source || "").replace(/\\([\\[\]`*_])/g, "$1")));
+        }
+
+        function decodeMarkdownEntities(source) {
+          return String(source || "")
+            .replace(/&lt;/g, "<")
+            .replace(/&gt;/g, ">")
+            .replace(/&amp;/g, "&");
+        }
+
+        function appendInlineMarkdown(parent, source, depth = 0) {
+          if (!source || depth > 8) {
+            appendPlainText(parent, source);
+            return;
+          }
+
+          const patterns = [
+            { regex: /(?<!\\)`([^`\n]+)`/, tag: "code", content: 1 },
+            { regex: /(?<!\\)\[([^\]\n]+)\]\(([^\s)]+)\)/, tag: "a", content: 1, url: 2 },
+            { regex: /(?<!\\)\*\*([^\n]+?)\*\*/, tag: "strong", content: 1 },
+            { regex: /(?<!\\)__([^\n]+?)__/, tag: "strong", content: 1 },
+            { regex: /(?<!\\)~~([^\n]+?)~~/, tag: "s", content: 1 },
+            { regex: /(?<!\\)\*([^*\n]+?)\*/, tag: "em", content: 1 },
+            { regex: /(?<!\\)_([^_\n]+?)_/, tag: "em", content: 1 },
+            { regex: /<(https?:\/\/[^>\s]+)>/, tag: "a", content: 1, url: 1 }
+          ];
+          let best = null;
+          for (const pattern of patterns) {
+            const match = pattern.regex.exec(source);
+            if (match && (!best || match.index < best.match.index)) best = { pattern, match };
+          }
+          if (!best) {
+            appendPlainText(parent, source);
+            return;
+          }
+
+          const { pattern, match } = best;
+          if (match.index > 0) appendPlainText(parent, source.slice(0, match.index));
+          if (pattern.tag === "a") {
+            try {
+              const target = new URL(match[pattern.url], window.location.href);
+              if (!["http:", "https:"].includes(target.protocol)) throw new Error("Unsafe link");
+              const link = document.createElement("a");
+              link.href = target.href;
+              link.target = "_blank";
+              link.rel = "noopener noreferrer";
+              appendInlineMarkdown(link, match[pattern.content], depth + 1);
+              parent.append(link);
+            } catch (_) {
+              appendPlainText(parent, match[0]);
+            }
+          } else {
+            const node = document.createElement(pattern.tag);
+            if (pattern.tag === "code") node.textContent = match[pattern.content];
+            else appendInlineMarkdown(node, match[pattern.content], depth + 1);
+            parent.append(node);
+          }
+          appendInlineMarkdown(parent, source.slice(match.index + match[0].length), depth);
+        }
+
+        function appendInlineLines(parent, text) {
+          text.split("\n").forEach((line, index) => {
+            if (index) parent.append(document.createElement("br"));
+            appendInlineMarkdown(parent, line);
+          });
+        }
+
+        function tableCells(line) {
+          let value = line.trim();
+          if (value.startsWith("|")) value = value.slice(1);
+          if (value.endsWith("|")) value = value.slice(0, -1);
+          return value.split("|").map((cell) => cell.trim());
+        }
+
+        function isTableDivider(line) {
+          const cells = tableCells(line);
+          return cells.length > 0 && cells.every((cell) => /^:?-{3,}:?$/.test(cell));
+        }
+
+        function isBlockStart(lines, index) {
+          const line = lines[index] || "";
+          return /^\s*$/.test(line)
+            || /^\s{0,3}```/.test(line)
+            || /^\s{0,3}#{1,6}\s+/.test(line)
+            || /^\s{0,3}(?:[-*_]\s*){3,}$/.test(line)
+            || /^\s*>/.test(line)
+            || /^\s*[-+*]\s+/.test(line)
+            || /^\s*\d+[.)]\s+/.test(line)
+            || (index + 1 < lines.length && line.includes("|") && isTableDivider(lines[index + 1]));
+        }
+
+        function renderMarkdown(source) {
+          const fragment = document.createDocumentFragment();
+          const lines = decodeMarkdownEntities(source).replace(/\r\n?/g, "\n").split("\n");
+          let index = 0;
+
+          while (index < lines.length) {
+            const line = lines[index];
+            if (!line.trim()) {
+              index += 1;
+              continue;
+            }
+
+            const fence = /^\s{0,3}```\s*([\w+-]*)\s*$/.exec(line);
+            if (fence) {
+              const codeLines = [];
+              index += 1;
+              while (index < lines.length && !/^\s{0,3}```\s*$/.test(lines[index])) {
+                codeLines.push(lines[index]);
+                index += 1;
+              }
+              if (index < lines.length) index += 1;
+              const pre = document.createElement("pre");
+              const code = document.createElement("code");
+              code.textContent = codeLines.join("\n");
+              if (fence[1]) code.dataset.language = fence[1];
+              pre.append(code);
+              fragment.append(pre);
+              continue;
+            }
+
+            const heading = /^\s{0,3}(#{1,6})\s+(.+?)\s*#*\s*$/.exec(line);
+            if (heading) {
+              const node = document.createElement(`h${heading[1].length}`);
+              appendInlineMarkdown(node, heading[2]);
+              fragment.append(node);
+              index += 1;
+              continue;
+            }
+
+            if (/^\s{0,3}(?:[-*_]\s*){3,}$/.test(line)) {
+              fragment.append(document.createElement("hr"));
+              index += 1;
+              continue;
+            }
+
+            if (line.includes("|") && index + 1 < lines.length && isTableDivider(lines[index + 1])) {
+              const wrapper = document.createElement("div");
+              wrapper.className = "table-scroll";
+              const table = document.createElement("table");
+              const head = document.createElement("thead");
+              const headRow = document.createElement("tr");
+              for (const cell of tableCells(line)) {
+                const th = document.createElement("th");
+                appendInlineMarkdown(th, cell);
+                headRow.append(th);
+              }
+              head.append(headRow);
+              table.append(head);
+              index += 2;
+              const body = document.createElement("tbody");
+              while (index < lines.length && lines[index].includes("|") && lines[index].trim()) {
+                const row = document.createElement("tr");
+                for (const cell of tableCells(lines[index])) {
+                  const td = document.createElement("td");
+                  appendInlineMarkdown(td, cell);
+                  row.append(td);
+                }
+                body.append(row);
+                index += 1;
+              }
+              table.append(body);
+              wrapper.append(table);
+              fragment.append(wrapper);
+              continue;
+            }
+
+            const quote = /^\s*>\s?(.*)$/.exec(line);
+            if (quote) {
+              const quoteLines = [];
+              while (index < lines.length) {
+                const match = /^\s*>\s?(.*)$/.exec(lines[index]);
+                if (!match) break;
+                quoteLines.push(match[1]);
+                index += 1;
+              }
+              const blockquote = document.createElement("blockquote");
+              appendInlineLines(blockquote, quoteLines.join("\n"));
+              fragment.append(blockquote);
+              continue;
+            }
+
+            const unordered = /^\s*[-+*]\s+(.+)$/.exec(line);
+            const ordered = /^\s*\d+[.)]\s+(.+)$/.exec(line);
+            if (unordered || ordered) {
+              const list = document.createElement(unordered ? "ul" : "ol");
+              const matcher = unordered ? /^\s*[-+*]\s+(.+)$/ : /^\s*\d+[.)]\s+(.+)$/;
+              while (index < lines.length) {
+                const item = matcher.exec(lines[index]);
+                if (!item) break;
+                const li = document.createElement("li");
+                appendInlineMarkdown(li, item[1]);
+                list.append(li);
+                index += 1;
+              }
+              fragment.append(list);
+              continue;
+            }
+
+            const paragraphLines = [line];
+            index += 1;
+            while (index < lines.length && !isBlockStart(lines, index)) {
+              paragraphLines.push(lines[index]);
+              index += 1;
+            }
+            const paragraph = document.createElement("p");
+            appendInlineLines(paragraph, paragraphLines.join("\n"));
+            fragment.append(paragraph);
+          }
+          return fragment;
+        }
+
+        function addMessage(role, text, extraClass = "") {
+          welcome?.remove();
+          const row = document.createElement("div");
+          row.className = `message ${role}`;
+          const bubble = document.createElement("div");
+          bubble.className = `bubble ${extraClass}`.trim();
+          if (role === "agent" && extraClass !== "error") {
+            bubble.classList.add("markdown");
+            bubble.append(renderMarkdown(text));
+          } else {
+            bubble.textContent = text;
+          }
+          row.append(bubble);
+          conversation.append(row);
+          scrollToBottom();
+          return row;
+        }
+
+        function setBusy(value) {
+          busy = value;
+          prompt.disabled = value;
+          send.disabled = value;
+          newConversation.disabled = value;
+        }
+
+        function addThinking() {
+          const node = document.createElement("div");
+          node.className = "thinking";
+          node.textContent = "Scanning Hacker News";
+          conversation.append(node);
+          scrollToBottom();
+          return node;
+        }
+
+        function responseText(events) {
+          const chunks = [];
+          for (const event of events) {
+            if (event.author !== config.rootAgentName || !event.content?.parts) continue;
+            for (const part of event.content.parts) {
+              if (typeof part.text === "string" && part.text.trim() && !part.thought) {
+                chunks.push(part.text.trim());
+              }
+            }
+          }
+          return chunks.join("\n\n");
+        }
+
+        function dossierArtifactGroups(events) {
+          const groups = new Map();
+          for (const event of events) {
+            const delta = event.actions?.artifactDelta;
+            if (!delta || typeof delta !== "object") continue;
+            for (const [name, version] of Object.entries(delta)) {
+              const match = dossierPattern.exec(name);
+              if (!match || !Number.isInteger(version) || version < 0) continue;
+              const [, slug, extension] = match;
+              if (!groups.has(slug)) groups.set(slug, { slug });
+              groups.get(slug)[extension] = { name, version };
+            }
+          }
+          return Array.from(groups.values());
+        }
+
+        async function errorDetail(response) {
+          try {
+            const data = await response.json();
+            return typeof data.detail === "string" ? data.detail : `Request failed (${response.status}).`;
+          } catch (_) {
+            return `Request failed (${response.status}).`;
+          }
+        }
+
+        function inlineBytes(inline) {
+          if (!inline || typeof inline.data !== "string" || typeof inline.mimeType !== "string") {
+            throw new Error("The artifact did not contain inline data.");
+          }
+          const standard = inline.data.replace(/-/g, "+").replace(/_/g, "/");
+          const padded = standard + "=".repeat((4 - (standard.length % 4)) % 4);
+          let binary;
+          try {
+            binary = atob(padded);
+          } catch (_) {
+            throw new Error("The artifact contained malformed base64 data.");
+          }
+          const bytes = new Uint8Array(binary.length);
+          for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+          return bytes;
+        }
+
+        function decodeUtf8(bytes) {
+          try {
+            return new TextDecoder("utf-8", { fatal: true }).decode(bytes);
+          } catch (_) {
+            throw new Error("The artifact was not valid UTF-8 text.");
+          }
+        }
+
+        function artifactPath(userId, sessionId, artifact) {
+          const name = artifact.name.split("/").map(encodeURIComponent).join("/");
+          return `/apps/${encodeURIComponent(config.appName)}/users/${encodeURIComponent(userId)}`
+            + `/sessions/${encodeURIComponent(sessionId)}/artifacts/${name}/versions/${artifact.version}`;
+        }
+
+        async function fetchArtifact(userId, sessionId, artifact, expectedMime) {
+          const response = await fetch(apiUrl(artifactPath(userId, sessionId, artifact)), {
+            headers: { "Accept": "application/json" }
+          });
+          if (!response.ok) throw new Error(await errorDetail(response));
+          const part = await response.json();
+          const inline = part?.inlineData;
+          if (inline?.mimeType !== expectedMime) {
+            throw new Error(`Expected ${expectedMime}, received ${inline?.mimeType || "no MIME type"}.`);
+          }
+          const bytes = inlineBytes(inline);
+          return { text: decodeUtf8(bytes), bytes, mimeType: inline.mimeType };
+        }
+
+        function artifactKey(userId, artifact) {
+          return `${userId}:${artifact.name}:${artifact.version}`;
+        }
+
+        function titleFromSlug(slug) {
+          return slug.split("-").map((word) => word.charAt(0).toUpperCase() + word.slice(1)).join(" ");
+        }
+
+        function displayDate(value) {
+          if (typeof value !== "string") return null;
+          const date = new Date(value);
+          if (Number.isNaN(date.valueOf())) return null;
+          return date.toLocaleString(undefined, { dateStyle: "medium", timeStyle: "short" });
+        }
+
+        function downloadLink(result, artifact, label) {
+          const blob = new Blob([result.bytes], { type: result.mimeType });
+          const url = URL.createObjectURL(blob);
+          objectUrls.push(url);
+          const link = document.createElement("a");
+          link.className = "artifact-action";
+          link.href = url;
+          link.download = artifact.name.replace(/^user:/, "");
+          link.textContent = label;
+          return link;
+        }
+
+        function openReader(title, markdown) {
+          readerTitle.textContent = title;
+          readerBody.replaceChildren(renderMarkdown(markdown));
+          reportReader.showModal();
+          readerBody.scrollTop = 0;
+        }
+
+        function addStatus(parent, message, isError = false) {
+          const status = document.createElement("p");
+          status.className = `artifact-status${isError ? " error" : ""}`;
+          status.textContent = message;
+          parent.append(status);
+        }
+
+        async function renderDossier(userId, sessionId, group) {
+          const announcedArtifacts = [group.md, group.json].filter(Boolean);
+          const unseen = announcedArtifacts.filter((artifact) => !renderedArtifacts.has(artifactKey(userId, artifact)));
+          if (!unseen.length) return;
+          for (const artifact of unseen) renderedArtifacts.add(artifactKey(userId, artifact));
+          group = {
+            slug: group.slug,
+            md: unseen.includes(group.md) ? group.md : null,
+            json: unseen.includes(group.json) ? group.json : null
+          };
+          const artifacts = unseen;
+
+          const attachments = document.createElement("div");
+          attachments.className = "attachments";
+          const card = document.createElement("article");
+          card.className = "dossier-card";
+          card.setAttribute("aria-label", `Research dossier: ${titleFromSlug(group.slug)}`);
+          attachments.append(card);
+          conversation.append(attachments);
+
+          const [markdownSettled, jsonSettled] = await Promise.allSettled([
+            group.md ? fetchArtifact(userId, sessionId, group.md, "text/markdown") : Promise.resolve(null),
+            group.json ? fetchArtifact(userId, sessionId, group.json, "application/json") : Promise.resolve(null)
+          ]);
+
+          const markdownResult = markdownSettled.status === "fulfilled" ? markdownSettled.value : null;
+          const jsonResult = jsonSettled.status === "fulfilled" ? jsonSettled.value : null;
+          let dossier = null;
+          let jsonError = jsonSettled.status === "rejected" ? jsonSettled.reason : null;
+          if (jsonResult) {
+            try {
+              dossier = JSON.parse(jsonResult.text);
+              if (!dossier || dossier.schema_version !== 1 || typeof dossier.topic !== "string") {
+                throw new Error("The canonical dossier JSON used an unsupported schema.");
+              }
+            } catch (error) {
+              jsonError = error;
+              dossier = null;
+            }
+          }
+
+          const title = dossier?.topic || titleFromSlug(group.slug);
+          const head = document.createElement("div");
+          head.className = "dossier-head";
+          const identity = document.createElement("div");
+          const kicker = document.createElement("p");
+          kicker.className = "dossier-kicker";
+          kicker.textContent = "Research dossier";
+          const heading = document.createElement("h3");
+          heading.className = "dossier-title";
+          heading.textContent = title;
+          const stats = document.createElement("div");
+          stats.className = "dossier-stats";
+          const updated = displayDate(dossier?.updated_at);
+          if (updated) {
+            const item = document.createElement("span");
+            item.textContent = `Updated ${updated}`;
+            stats.append(item);
+          }
+          if (typeof dossier?.checkpoint_reason === "string") {
+            const item = document.createElement("span");
+            item.textContent = `Checkpoint: ${dossier.checkpoint_reason.replace(/_/g, " ")}`;
+            stats.append(item);
+          }
+          if (group.json) {
+            const item = document.createElement("span");
+            item.textContent = `JSON v${group.json.version}`;
+            stats.append(item);
+          }
+          if (group.md) {
+            const item = document.createElement("span");
+            item.textContent = `Markdown v${group.md.version}`;
+            stats.append(item);
+          }
+          identity.append(kicker, heading, stats);
+          head.append(identity);
+
+          const confidenceValue = dossier?.thesis?.confidence;
+          if (typeof confidenceValue === "number" && confidenceValue >= 0 && confidenceValue <= 1) {
+            const confidence = document.createElement("div");
+            confidence.className = "confidence";
+            const value = document.createElement("strong");
+            value.textContent = `${Math.round(confidenceValue * 100)}%`;
+            const label = document.createElement("span");
+            label.textContent = "Confidence";
+            confidence.append(value, label);
+            head.append(confidence);
+          }
+          card.append(head);
+
+          if (markdownResult) {
+            const reportWrap = document.createElement("div");
+            reportWrap.className = "report-wrap";
+            const report = document.createElement("div");
+            report.className = "report markdown";
+            report.append(renderMarkdown(markdownResult.text));
+            const expand = document.createElement("button");
+            expand.className = "expand-report";
+            expand.type = "button";
+            expand.textContent = "Expand report";
+            expand.addEventListener("click", () => {
+              const expanded = report.classList.toggle("expanded");
+              expand.textContent = expanded ? "Collapse report" : "Expand report";
+              scrollToBottom();
+            });
+            reportWrap.append(report, expand);
+            card.append(reportWrap);
+          } else if (group.md) {
+            const reason = markdownSettled.status === "rejected" && markdownSettled.reason instanceof Error
+              ? markdownSettled.reason.message : "unknown error";
+            addStatus(card, `Readable report unavailable: ${reason}`, true);
+          } else {
+            addStatus(card, "The canonical dossier was saved, but no readable Markdown projection was produced.");
+          }
+
+          if (jsonError) {
+            const reason = jsonError instanceof Error ? jsonError.message : "unknown error";
+            addStatus(card, `Canonical metadata unavailable: ${reason}`, true);
+          }
+
+          const actions = document.createElement("div");
+          actions.className = "dossier-actions";
+          if (markdownResult) {
+            const open = document.createElement("button");
+            open.className = "artifact-action";
+            open.type = "button";
+            open.textContent = "Open full report";
+            open.addEventListener("click", () => openReader(title, markdownResult.text));
+            actions.append(open, downloadLink(markdownResult, group.md, "Download Markdown"));
+          }
+          if (jsonResult) actions.append(downloadLink(jsonResult, group.json, "Download JSON"));
+          const filename = document.createElement("span");
+          filename.className = "artifact-filename";
+          filename.textContent = artifacts.map((artifact) => `${artifact.name} · v${artifact.version}`).join(" | ");
+          actions.append(filename);
+          card.append(actions);
+          scrollToBottom();
+        }
+
+        async function submitPrompt(text) {
+          const cleanText = text.trim();
+          if (!cleanText || busy || !config) return;
+          if (cleanText.length > config.maxPromptCharacters) {
+            addMessage("agent", `Messages are limited to ${config.maxPromptCharacters.toLocaleString()} characters.`, "error");
+            return;
+          }
+
+          const userId = storedUuid(userKey);
+          const sessionId = storedUuid(sessionKey);
+          addMessage("user", cleanText);
+          prompt.value = "";
+          prompt.style.height = "auto";
+          setBusy(true);
+          const thinking = addThinking();
+
+          try {
+            const response = await fetch(apiUrl("/run"), {
+              method: "POST",
+              headers: { "Accept": "application/json", "Content-Type": "application/json" },
+              body: JSON.stringify({
+                appName: config.appName,
+                userId,
+                sessionId,
+                newMessage: { role: "user", parts: [{ text: cleanText }] },
+                streaming: false
+              })
+            });
+            if (!response.ok) throw new Error(await errorDetail(response));
+            const events = await response.json();
+            if (!Array.isArray(events)) throw new Error("The agent returned an unexpected response.");
+            thinking.remove();
+            const text = responseText(events);
+            addMessage("agent", text || "The agent completed the request without a text response.");
+            for (const group of dossierArtifactGroups(events)) {
+              await renderDossier(userId, sessionId, group);
+            }
+          } catch (error) {
+            thinking.remove();
+            addMessage("agent", error instanceof Error ? error.message : "The request failed.", "error");
+          } finally {
+            setBusy(false);
+            prompt.focus();
+          }
+        }
+
+        form.addEventListener("submit", (event) => {
+          event.preventDefault();
+          submitPrompt(prompt.value);
+        });
+
+        prompt.addEventListener("keydown", (event) => {
+          if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            form.requestSubmit();
+          }
+        });
+
+        prompt.addEventListener("input", () => {
+          prompt.style.height = "auto";
+          prompt.style.height = `${Math.min(prompt.scrollHeight, 160)}px`;
+        });
+
+        document.querySelectorAll(".prompt-chip").forEach((button) => {
+          button.addEventListener("click", () => submitPrompt(button.textContent));
+        });
+
+        newConversation.addEventListener("click", () => {
+          sessionStorage.setItem(sessionKey, crypto.randomUUID());
+          renderedArtifacts.clear();
+          window.location.reload();
+        });
+
+        readerClose.addEventListener("click", () => reportReader.close());
+        reportReader.addEventListener("click", (event) => {
+          if (event.target === reportReader) reportReader.close();
+        });
+        reportReader.addEventListener("close", () => {
+          readerBody.replaceChildren();
+          readerTitle.textContent = "Research dossier";
+        });
+        window.addEventListener("beforeunload", () => {
+          for (const url of objectUrls) URL.revokeObjectURL(url);
+        });
+
+        fetch("/runtime-config.json", { cache: "no-store" })
+          .then((response) => {
+            if (!response.ok) throw new Error("Runtime configuration is unavailable.");
+            return response.json();
+          })
+          .then((value) => {
+            config = value;
+            prompt.maxLength = config.maxPromptCharacters;
+            prompt.focus();
+          })
+          .catch((error) => {
+            addMessage("agent", error.message, "error");
+            setBusy(true);
+          });
+      })();
+    </script>
+  </body>
+</html>

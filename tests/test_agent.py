@@ -1,13 +1,13 @@
 from google.adk.artifacts import InMemoryArtifactService
 from google.adk.tools import FunctionTool
 
-from app.agent import app, root_agent
-from app.runtime import build_runner
+from hn_signal_scout.agent import app, root_agent
+from hn_signal_scout.runtime import build_runner
 
 
 def test_agent_exposes_vertical_slice_tools() -> None:
     tool_names = {getattr(tool, "name", tool.__name__) for tool in root_agent.tools}
-    assert app.name == "app"
+    assert app.name == "hn_signal_scout"
     assert tool_names == {
         "scan_hn",
         "get_hn_story_bundle",

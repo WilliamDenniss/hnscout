@@ -13,9 +13,9 @@ from typing import Any
 
 import httpx
 
-from app.config import Settings
-from app.config import settings as default_settings
-from app.util.html_text import html_to_plain_text
+from hn_signal_scout.config import Settings
+from hn_signal_scout.config import settings as default_settings
+from hn_signal_scout.util.html_text import html_to_plain_text
 
 logger = logging.getLogger(__name__)
 

@@ -9,7 +9,7 @@ from dataclasses import dataclass
 @dataclass(frozen=True, slots=True)
 class Settings:
     # ADK's directory loader uses the agent directory name as app_name.
-    app_name: str = "app"
+    app_name: str = "hn_signal_scout"
     model: str = "gemini-2.5-flash"
     hn_base_url: str = "https://hacker-news.firebaseio.com/v0"
     hn_total_timeout_seconds: float = 20.0
@@ -28,7 +28,6 @@ class Settings:
         """Load the small set of settings intended for operator control."""
         defaults = cls()
         return cls(
-            app_name=os.getenv("HN_SCOUT_APP_NAME", defaults.app_name),
             model=os.getenv("HN_SCOUT_MODEL", defaults.model),
             hn_base_url=os.getenv("HN_SCOUT_HN_BASE_URL", defaults.hn_base_url).rstrip(
                 "/"

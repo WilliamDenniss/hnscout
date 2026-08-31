@@ -12,8 +12,8 @@ from google.adk.artifacts import (
 from google.adk.runners import Runner
 from google.adk.sessions import BaseSessionService, InMemorySessionService
 
-from app.agent import app
-from app.config import settings
+from hn_signal_scout.agent import app
+from hn_signal_scout.config import settings
 
 
 def build_artifact_service() -> BaseArtifactService:

@@ -1,6 +1,6 @@
 import pytest
 
-from app.tools.hacker_news import scan_hn
+from hn_signal_scout.tools.hacker_news import scan_hn
 
 
 @pytest.mark.asyncio

@@ -34,7 +34,7 @@ def hn_transport(hn_payloads: dict[str, Any]) -> httpx.MockTransport:
 @dataclass
 class ArtifactTestContext:
     service: InMemoryArtifactService
-    app_name: str = "app"
+    app_name: str = "hn_signal_scout"
     user_id: str = "user-a"
     session_id: str = "session-a"
     state: MutableMapping[str, Any] = field(default_factory=dict)

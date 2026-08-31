@@ -1,0 +1,385 @@
+from __future__ import annotations
+
+import asyncio
+import base64
+from collections.abc import Callable
+from pathlib import Path
+from typing import Any
+from uuid import uuid4
+
+import httpx
+import pytest
+from fastapi import FastAPI, Request
+
+from hn_signal_scout.config import Settings
+from web import app as web_app
+
+
+def _run_payload(
+    *, text: str = "Find current infrastructure signals"
+) -> dict[str, Any]:
+    return {
+        "appName": "hn_signal_scout",
+        "userId": str(uuid4()),
+        "sessionId": str(uuid4()),
+        "newMessage": {"role": "user", "parts": [{"text": text}]},
+        "streaming": False,
+    }
+
+
+def _inline_data(text: str, mime_type: str) -> dict[str, dict[str, str]]:
+    encoded = base64.b64encode(text.encode()).decode()
+    return {"inlineData": {"mimeType": mime_type, "data": encoded}}
+
+
+@pytest.fixture
+def app_factory(monkeypatch) -> Callable[..., FastAPI]:
+    def build(
+        *,
+        run_gate: tuple[asyncio.Event, asyncio.Event] | None = None,
+        **environment: str,
+    ) -> FastAPI:
+        for name in (
+            "HN_SCOUT_API_BASE_URL",
+            "HN_SCOUT_ALLOWED_ORIGINS",
+            "HN_SCOUT_RATE_LIMIT",
+            "HN_SCOUT_RATE_WINDOW_SECONDS",
+        ):
+            monkeypatch.delenv(name, raising=False)
+        for name, value in environment.items():
+            monkeypatch.setenv(name, value)
+
+        def fake_adk_app(**options: Any) -> FastAPI:
+            assert options["agents_dir"].endswith("/hn_signal_scout")
+            assert options["web"] is False
+            assert options["auto_create_session"] is True
+            assert options["session_service_uri"] == "memory://"
+            assert options["artifact_service_uri"] == "memory://"
+            app = FastAPI()
+
+            @app.get("/health")
+            async def health() -> dict[str, str]:
+                return {"status": "ok"}
+
+            @app.post("/run")
+            async def run(request: Request) -> list[dict[str, Any]]:
+                payload = await request.json()
+                if run_gate is not None:
+                    started, release = run_gate
+                    started.set()
+                    await release.wait()
+                return [
+                    {
+                        "author": "hn_signal_scout",
+                        "content": {
+                            "role": "model",
+                            "parts": [
+                                {"text": payload["newMessage"]["parts"][0]["text"]}
+                            ],
+                        },
+                        "actions": {
+                            "artifactDelta": {
+                                "user:hn-dossier-hosted-agents.json": 2,
+                                "user:hn-dossier-hosted-agents.md": 1,
+                            }
+                        },
+                    }
+                ]
+
+            @app.get(
+                "/apps/{app_name}/users/{user_id}/sessions/{session_id}/"
+                "artifacts/{artifact_name:path}/versions/{version_id}"
+            )
+            async def artifact(artifact_name: str) -> dict[str, Any]:
+                if artifact_name.endswith(".md"):
+                    return _inline_data(
+                        "# Hosted agents\n\nEvidence with [source](https://news.ycombinator.com/item?id=1).",
+                        "text/markdown",
+                    )
+                return _inline_data(
+                    '{"schema_version":1,"topic":"Hosted agents"}',
+                    "application/json",
+                )
+
+            @app.get("/list-apps")
+            async def list_apps() -> list[str]:
+                return ["should-not-be-public"]
+
+            return app
+
+        monkeypatch.setattr(web_app, "get_fast_api_app", fake_adk_app)
+        return web_app.create_app()
+
+    return build
+
+
+def _client(app: FastAPI) -> httpx.AsyncClient:
+    return httpx.AsyncClient(
+        transport=httpx.ASGITransport(app=app, client=("203.0.113.8", 1234)),
+        base_url="http://testserver",
+    )
+
+
+async def test_serves_chat_ui_runtime_config_and_health(app_factory) -> None:
+    app = app_factory(HN_SCOUT_API_BASE_URL="https://api.example.test/adk/")
+    async with _client(app) as client:
+        page = await client.get("/")
+        config = await client.get("/runtime-config.json")
+        health = await client.get("/health")
+
+    assert page.status_code == 200
+    assert "HN Signal Scout" in page.text
+    assert "Find the signal in the noise" in page.text
+    assert page.text.count('class="prompt-chip"') == 6
+    assert page.headers["cache-control"] == "no-store"
+    assert page.headers["x-content-type-options"] == "nosniff"
+    assert "frame-ancestors 'none'" in page.headers["content-security-policy"]
+    assert "https://api.example.test" in page.headers["content-security-policy"]
+    assert config.json() == {
+        "apiBaseUrl": "https://api.example.test/adk",
+        "appName": "hn_signal_scout",
+        "rootAgentName": "hn_signal_scout",
+        "maxPromptCharacters": 2000,
+        "temporarySessions": True,
+    }
+    assert health.status_code == 200
+    assert health.json() == {"status": "ok"}
+
+
+async def test_valid_run_body_reaches_adk_with_body_intact(app_factory) -> None:
+    app = app_factory()
+    payload = _run_payload(text="Challenge today's infrastructure consensus")
+    async with _client(app) as client:
+        response = await client.post("/run", json=payload)
+
+    assert response.status_code == 200
+    event = response.json()[0]
+    assert (
+        event["content"]["parts"][0]["text"]
+        == payload["newMessage"]["parts"][0]["text"]
+    )
+    assert event["actions"]["artifactDelta"] == {
+        "user:hn-dossier-hosted-agents.json": 2,
+        "user:hn-dossier-hosted-agents.md": 1,
+    }
+    assert response.headers["x-content-type-options"] == "nosniff"
+
+
+@pytest.mark.parametrize(
+    "change, expected",
+    [
+        ({"appName": "app"}, "appName"),
+        ({"userId": "not-a-uuid"}, "UUID"),
+        ({"streaming": True}, "Streaming"),
+        ({"newMessage": {"role": "user", "parts": [{"text": ""}]}}, "empty"),
+        (
+            {
+                "newMessage": {
+                    "role": "user",
+                    "parts": [{"inlineData": {"data": "unsafe"}}],
+                }
+            },
+            "Only text",
+        ),
+        ({"unknown": True}, "unsupported fields"),
+    ],
+)
+async def test_rejects_unsupported_public_run_payloads(
+    app_factory,
+    change: dict[str, Any],
+    expected: str,
+) -> None:
+    app = app_factory()
+    payload = _run_payload()
+    payload.update(change)
+    async with _client(app) as client:
+        response = await client.post("/run", json=payload)
+
+    assert response.status_code == 400
+    assert expected in response.json()["detail"]
+
+
+async def test_rejects_content_type_prompt_and_body_limits(app_factory) -> None:
+    app = app_factory()
+    async with _client(app) as client:
+        wrong_type = await client.post("/run", content=b"{}")
+        long_prompt = await client.post("/run", json=_run_payload(text="x" * 2_001))
+        large_body = await client.post(
+            "/run",
+            content=b"{" + b"x" * web_app.MAX_REQUEST_BYTES + b"}",
+            headers={"Content-Type": "application/json"},
+        )
+
+    assert wrong_type.status_code == 415
+    assert long_prompt.status_code == 400
+    assert "2,000" in long_prompt.json()["detail"]
+    assert large_body.status_code == 400
+    assert "too large" in large_body.json()["detail"]
+
+
+async def test_rate_limits_valid_prompts_by_client(app_factory) -> None:
+    app = app_factory(
+        HN_SCOUT_RATE_LIMIT="1",
+        HN_SCOUT_RATE_WINDOW_SECONDS="60",
+    )
+    async with _client(app) as client:
+        first = await client.post("/run", json=_run_payload())
+        second = await client.post("/run", json=_run_payload())
+
+    assert first.status_code == 200
+    assert second.status_code == 429
+    assert second.headers["retry-after"] == "60"
+
+
+async def test_rejects_concurrent_turn_for_same_visitor_session(app_factory) -> None:
+    started = asyncio.Event()
+    release = asyncio.Event()
+    app = app_factory(run_gate=(started, release))
+    payload = _run_payload()
+
+    async with _client(app) as client:
+        first_task = asyncio.create_task(client.post("/run", json=payload))
+        await asyncio.wait_for(started.wait(), timeout=1)
+        second = await client.post("/run", json=payload)
+        release.set()
+        first = await first_task
+
+    assert first.status_code == 200
+    assert second.status_code == 409
+    assert "already processing" in second.json()["detail"]
+
+
+async def test_allows_only_exact_versioned_dossier_artifacts(app_factory) -> None:
+    app = app_factory()
+    user_id = str(uuid4())
+    session_id = str(uuid4())
+    stem = f"/apps/hn_signal_scout/users/{user_id}/sessions/{session_id}/artifacts/"
+    markdown_path = stem + "user%3Ahn-dossier-hosted-agents.md/versions/1"
+    json_path = stem + "user%3Ahn-dossier-hosted-agents.json/versions/2"
+    async with _client(app) as client:
+        markdown = await client.get(markdown_path)
+        canonical = await client.get(json_path)
+        latest = await client.get(
+            stem + "user%3Ahn-dossier-hosted-agents.md/versions/latest"
+        )
+        unrelated = await client.get(stem + "notes.txt/versions/0")
+        listing = await client.get(stem.rstrip("/"))
+        apps = await client.get("/list-apps")
+        docs = await client.get("/docs")
+        stream = await client.post("/run_sse", json={})
+
+    assert markdown.status_code == 200
+    assert markdown.json()["inlineData"]["mimeType"] == "text/markdown"
+    assert canonical.status_code == 200
+    assert canonical.json()["inlineData"]["mimeType"] == "application/json"
+    assert latest.status_code == 404
+    assert unrelated.status_code == 404
+    assert listing.status_code == 404
+    assert apps.status_code == 404
+    assert docs.status_code == 404
+    assert stream.status_code == 404
+
+
+def test_fixed_app_name_ignores_removed_environment_override(monkeypatch) -> None:
+    monkeypatch.setenv("HN_SCOUT_APP_NAME", "other")
+    assert Settings.from_env().app_name == "hn_signal_scout"
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [
+        ("HN_SCOUT_API_BASE_URL", "javascript:alert(1)"),
+        ("HN_SCOUT_API_BASE_URL", "https://user:secret@example.test"),
+        ("HN_SCOUT_ALLOWED_ORIGINS", "not-a-url"),
+    ],
+)
+def test_rejects_invalid_web_url_environment(
+    monkeypatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+    with pytest.raises(RuntimeError, match="absolute HTTP"):
+        web_app.create_app()
+
+
+@pytest.mark.parametrize(
+    "name, value",
+    [
+        ("HN_SCOUT_RATE_LIMIT", "zero"),
+        ("HN_SCOUT_RATE_LIMIT", "0"),
+        ("HN_SCOUT_RATE_WINDOW_SECONDS", "86401"),
+    ],
+)
+def test_rejects_invalid_integer_environment(
+    monkeypatch, name: str, value: str
+) -> None:
+    monkeypatch.setenv(name, value)
+    with pytest.raises(RuntimeError, match=name):
+        web_app.create_app()
+
+
+def test_client_ip_uses_cloud_run_forwarding_position() -> None:
+    request = Request(
+        {
+            "type": "http",
+            "headers": [
+                (
+                    b"x-forwarded-for",
+                    b"spoofed.example, 203.0.113.9, 35.191.0.1",
+                )
+            ],
+            "client": ("127.0.0.1", 1234),
+        }
+    )
+
+    assert web_app._client_ip(request) == "203.0.113.9"
+
+
+def test_main_uses_host_and_port_environment(monkeypatch) -> None:
+    calls: list[dict[str, Any]] = []
+    monkeypatch.setenv("HOST", "127.0.0.2")
+    monkeypatch.setenv("PORT", "9876")
+    monkeypatch.setattr(
+        web_app.uvicorn,
+        "run",
+        lambda application, **kwargs: calls.append(
+            {"application": application, **kwargs}
+        ),
+    )
+
+    web_app.main()
+
+    assert calls == [
+        {
+            "application": web_app.app,
+            "host": "127.0.0.2",
+            "port": 9876,
+            "proxy_headers": True,
+        }
+    ]
+
+
+def test_client_contract_is_safe_and_dossier_aware() -> None:
+    source = Path(web_app.INDEX_PATH).read_text(encoding="utf-8")
+
+    assert ".innerHTML" not in source
+    assert "document.createTextNode" in source
+    assert '["http:", "https:"]' in source
+    assert "part.thought" in source
+    assert "event.author !== config.rootAgentName" in source
+    assert "event.actions?.artifactDelta" in source
+    assert "user:hn-dossier-" in source
+    assert "Promise.allSettled" in source
+    assert 'fetchArtifact(userId, sessionId, group.md, "text/markdown")' in source
+    assert 'fetchArtifact(userId, sessionId, group.json, "application/json")' in source
+    assert 'new TextDecoder("utf-8", { fatal: true })' in source
+    assert 'replace(/-/g, "+").replace(/_/g, "/")' in source
+    assert "`${userId}:${artifact.name}:${artifact.version}`" in source
+    assert "Open full report" in source
+    assert "Download Markdown" in source
+    assert "Download JSON" in source
+    assert "Readable report unavailable" in source
+
+    reset_handler = source.split('newConversation.addEventListener("click"', 1)[1]
+    reset_handler = reset_handler.split("});", 1)[0]
+    assert "sessionKey" in reset_handler
+    assert "userKey" not in reset_handler

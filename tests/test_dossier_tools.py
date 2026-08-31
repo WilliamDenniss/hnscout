@@ -6,7 +6,7 @@ import pytest
 from conftest import ArtifactTestContext
 from google.adk.artifacts import InMemoryArtifactService
 
-from app.tools.dossiers import (
+from hn_signal_scout.tools.dossiers import (
     create_hn_dossier,
     list_hn_dossiers,
     load_hn_dossier,

@@ -1,0 +1,14 @@
+.adk/
+.env
+.git/
+.gitignore
+.mypy_cache/
+.pytest_cache/
+.python-version
+.ruff_cache/
+.venv/
+trading-env/
+__pycache__/
+*.py[cod]
+htmlcov/
+tests/

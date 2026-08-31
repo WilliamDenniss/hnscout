@@ -11,8 +11,8 @@ from conftest import ArtifactTestContext
 from google.adk.artifacts import InMemoryArtifactService
 from google.genai import types
 
-from app.models import Dossier, InitialResearch, RefreshMetadata
-from app.services.dossier_repository import (
+from hn_signal_scout.models import Dossier, InitialResearch, RefreshMetadata
+from hn_signal_scout.services.dossier_repository import (
     JSON_MIME_TYPE,
     MARKDOWN_MIME_TYPE,
     DossierArtifactError,
@@ -139,7 +139,7 @@ async def test_listing_succeeds_when_repository_info_logging_is_enabled(
     repository = DossierRepository()
     dossier = make_dossier(initial_research)
     await repository.save(dossier, artifact_context)
-    caplog.set_level(logging.INFO, logger="app.services.dossier_repository")
+    caplog.set_level(logging.INFO, logger="hn_signal_scout.services.dossier_repository")
 
     summaries = await repository.list_available(artifact_context)
 

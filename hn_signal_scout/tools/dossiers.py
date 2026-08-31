@@ -9,14 +9,14 @@ from uuid import uuid4
 from google.adk.tools import ToolContext
 from pydantic import ValidationError
 
-from app.models import Dossier, InitialResearch, RefreshMetadata
-from app.services.dossier_repository import (
+from hn_signal_scout.models import Dossier, InitialResearch, RefreshMetadata
+from hn_signal_scout.services.dossier_repository import (
     DossierArtifactError,
     DossierRepository,
     PartialDossierSaveError,
     dossier_filenames,
 )
-from app.util.slugs import topic_slug as make_topic_slug
+from hn_signal_scout.util.slugs import topic_slug as make_topic_slug
 
 repository = DossierRepository()
 
