@@ -147,3 +147,7 @@ live Hacker News access or a model API.
 References: [ADK artifacts](https://adk.dev/artifacts/),
 [ADK function tools](https://adk.dev/tools-custom/function-tools/), and the
 [official Hacker News API](https://github.com/HackerNews/API).
+
+## License
+
+Licensed under the [Apache License 2.0](LICENSE).
