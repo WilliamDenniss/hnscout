@@ -2,6 +2,8 @@ from __future__ import annotations
 
 import asyncio
 import base64
+import json
+import re
 from collections.abc import Callable
 from pathlib import Path
 from typing import Any
@@ -150,6 +152,43 @@ async def test_serves_chat_ui_runtime_config_and_health(app_factory) -> None:
     }
     assert health.status_code == 200
     assert health.json() == {"status": "ok"}
+
+
+def test_prompt_bank_has_balanced_unique_examples() -> None:
+    source = Path(web_app.INDEX_PATH).read_text(encoding="utf-8")
+    match = re.search(
+        r'<script id="prompt-bank" type="application/json">(.*?)</script>',
+        source,
+        re.DOTALL,
+    )
+
+    assert match is not None
+    bank = json.loads(match.group(1))
+    assert len(bank) == 30
+    assert len({entry["id"] for entry in bank}) == 30
+    assert len({entry["text"] for entry in bank}) == 30
+    assert all(entry["text"].strip() == entry["text"] for entry in bank)
+    assert all(
+        0 < len(entry["text"]) <= web_app.MAX_PROMPT_CHARACTERS for entry in bank
+    )
+
+    group_counts: dict[str, int] = {}
+    for entry in bank:
+        group_counts[entry["group"]] = group_counts.get(entry["group"], 0) + 1
+    assert group_counts == {
+        "continuity": 5,
+        "counterevidence": 5,
+        "cross-feed": 5,
+        "deep-discussion": 5,
+        "early-signal": 5,
+        "save-dossier": 5,
+    }
+
+    assert "function selectPromptExamples(bank, random = Math.random)" in source
+    assert "entries[Math.floor(random() * entries.length)]" in source
+    assert "renderPromptExamples();" in source
+    assert "button.dataset.promptId = example.id" in source
+    assert "button.dataset.promptGroup = example.group" in source
 
 
 async def test_valid_run_body_reaches_adk_with_body_intact(app_factory) -> None:
@@ -371,8 +410,8 @@ def test_client_contract_is_safe_and_dossier_aware() -> None:
     assert "document.createTextNode" in source
     assert '["http:", "https:"]' in source
     assert "function trimBareLink(source)" in source
-    assert 'bare: true' in source
-    assert 'link.textContent = targetText' in source
+    assert "bare: true" in source
+    assert "link.textContent = targetText" in source
     assert 'rel = "noopener noreferrer"' in source
     assert "part.thought" in source
     assert "event.author !== config.rootAgentName" in source
