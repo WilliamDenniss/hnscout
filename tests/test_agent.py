@@ -1,4 +1,7 @@
+import pytest
 from google.adk.artifacts import InMemoryArtifactService
+from google.adk.sessions import InMemorySessionService
+from google.adk.sessions.vertex_ai_session_service import VertexAiSessionService
 from google.adk.tools import FunctionTool
 
 from hn_signal_scout.agent import app, root_agent
@@ -51,6 +54,26 @@ def test_create_dossier_exposes_typed_initial_research_schema() -> None:
     assert research_schema.get("additionalProperties") is not True
 
 
-def test_programmatic_runner_has_explicit_artifact_service() -> None:
+def test_programmatic_runner_has_explicit_artifact_service(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.delenv("HN_SCOUT_GCS_BUCKET", raising=False)
+    monkeypatch.delenv("SESSION_SERVICE_URI", raising=False)
     runner = build_runner()
     assert isinstance(runner.artifact_service, InMemoryArtifactService)
+    assert isinstance(runner.session_service, InMemorySessionService)
+
+
+def test_programmatic_runner_uses_session_service_uri(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv(
+        "SESSION_SERVICE_URI",
+        "agentengine://projects/test-project/locations/us-central1/"
+        "reasoningEngines/12345",
+    )
+    runner = build_runner()
+    assert isinstance(runner.session_service, VertexAiSessionService)
+    assert runner.session_service._project == "test-project"
+    assert runner.session_service._location == "us-central1"
+    assert runner.session_service._agent_engine_id == "12345"

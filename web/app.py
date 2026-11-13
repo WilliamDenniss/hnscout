@@ -26,6 +26,9 @@ logger = logging.getLogger(__name__)
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _PUBLIC_SERVER_ENV_KEYS = {
     "GOOGLE_API_KEY",
+    "GOOGLE_CLOUD_LOCATION",
+    "GOOGLE_CLOUD_PROJECT",
+    "GOOGLE_GENAI_USE_VERTEXAI",
     "HN_SCOUT_ALLOWED_ORIGINS",
     "HN_SCOUT_API_BASE_URL",
     "HN_SCOUT_HN_BASE_URL",
@@ -41,6 +44,7 @@ _PUBLIC_SERVER_ENV_KEYS = {
     "HN_SCOUT_RATE_WINDOW_SECONDS",
     "HOST",
     "PORT",
+    "SESSION_SERVICE_URI",
 }
 for _name, _value in dotenv_values(REPO_ROOT / ".env").items():
     if _name in _PUBLIC_SERVER_ENV_KEYS and _value is not None:
@@ -113,14 +117,18 @@ def _allowed_origins() -> list[str] | None:
     ]
 
 
+def _session_service_uri() -> str:
+    return os.getenv("SESSION_SERVICE_URI", "").strip() or "memory://"
+
+
 def _is_uuid(value: Any) -> bool:
     if not isinstance(value, str):
         return False
     try:
-        UUID(value)
+        parsed = UUID(value)
     except (ValueError, AttributeError):
         return False
-    return True
+    return str(parsed) == value
 
 
 def _client_ip(request: Request) -> str:
@@ -316,10 +324,12 @@ def create_app() -> FastAPI:
     limiter = WindowRateLimiter(rate_limit, rate_window)
     active_sessions = ActiveSessions()
     content_security_policy = _content_security_policy(api_base_url)
+    session_service_uri = _session_service_uri()
+    temporary_sessions = session_service_uri == "memory://"
 
     app = get_fast_api_app(
         agents_dir=str(AGENT_DIR),
-        session_service_uri="memory://",
+        session_service_uri=session_service_uri,
         artifact_service_uri="memory://",
         use_local_storage=False,
         allow_origins=allowed_origins,
@@ -493,7 +503,7 @@ def create_app() -> FastAPI:
                 "appName": APP_NAME,
                 "rootAgentName": ROOT_AGENT_NAME,
                 "maxPromptCharacters": MAX_PROMPT_CHARACTERS,
-                "temporarySessions": True,
+                "temporarySessions": temporary_sessions,
             }
         )
 

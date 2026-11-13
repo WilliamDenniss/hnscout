@@ -52,16 +52,21 @@ def app_factory(monkeypatch) -> Callable[..., FastAPI]:
             "HN_SCOUT_ALLOWED_ORIGINS",
             "HN_SCOUT_RATE_LIMIT",
             "HN_SCOUT_RATE_WINDOW_SECONDS",
+            "SESSION_SERVICE_URI",
         ):
             monkeypatch.delenv(name, raising=False)
         for name, value in environment.items():
             monkeypatch.setenv(name, value)
 
+        expected_session_uri = (
+            environment.get("SESSION_SERVICE_URI", "").strip() or "memory://"
+        )
+
         def fake_adk_app(**options: Any) -> FastAPI:
             assert options["agents_dir"].endswith("/hn_signal_scout")
             assert options["web"] is False
             assert options["auto_create_session"] is True
-            assert options["session_service_uri"] == "memory://"
+            assert options["session_service_uri"] == expected_session_uri
             assert options["artifact_service_uri"] == "memory://"
             app = FastAPI()
 
@@ -371,6 +376,7 @@ async def test_unhandled_run_error_returns_safe_json_500(app_factory) -> None:
     [
         ({"appName": "app"}, "appName"),
         ({"userId": "not-a-uuid"}, "UUID"),
+        ({"sessionId": str(uuid4()).upper()}, "UUID"),
         ({"streaming": True}, "/run_sse"),
         ({"streaming": "yes"}, "boolean"),
         ({"newMessage": {"role": "user", "parts": [{"text": ""}]}}, "empty"),
@@ -600,3 +606,19 @@ def test_client_contract_is_safe_and_dossier_aware() -> None:
     reset_handler = reset_handler.split("});", 1)[0]
     assert "sessionKey" in reset_handler
     assert "userKey" not in reset_handler
+
+
+async def test_session_service_uri_configures_adk_and_runtime_config(
+    app_factory,
+) -> None:
+    uri = (
+        "agentengine://projects/test-project/locations/us-central1/"
+        "reasoningEngines/12345"
+    )
+    app = app_factory(SESSION_SERVICE_URI=uri)
+    async with _client(app) as client:
+        config = await client.get("/runtime-config.json")
+
+    assert config.status_code == 200
+    assert config.json()["temporarySessions"] is False
+    assert "SESSION_SERVICE_URI" in web_app._PUBLIC_SERVER_ENV_KEYS
