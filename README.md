@@ -80,6 +80,12 @@ Try prompts such as:
 - `SESSION_SERVICE_URI`: Optional ADK session backend URI (for example,
   `agentengine://projects/PROJECT/locations/REGION/reasoningEngines/ENGINE_ID`).
   Defaults to `memory://`.
+- `MEMORY_SERVICE_URI`: Optional ADK memory backend URI (for example, the same
+  `agentengine://...` resource URI for Memory Bank). Defaults to `memory://`.
+  The browser keeps a persistent `userId` UUID in `localStorage` (falling back
+  to `sessionStorage` if blocked) so memories and user-scoped dossiers carry
+  across conversations and visits, while `sessionId` remains per-tab in
+  `sessionStorage`.
 - `GOOGLE_API_KEY`, `HN_SCOUT_MODEL`, `HN_SCOUT_HN_BASE_URL`, and
   `HN_SCOUT_HN_SEARCH_BASE_URL`: Server-only agent settings.
 - `HN_SCOUT_DEFAULT_STORY_LIMIT` and `HN_SCOUT_HARD_STORY_LIMIT`: Live-feed
@@ -103,10 +109,11 @@ mutation routes, and development tooling—return 404.
 
 `hn_signal_scout.runtime.build_runner()` retains the existing embedded-runner
 behavior. Set `HN_SCOUT_GCS_BUCKET` to use GCS for durable, cross-process
-artifacts and `SESSION_SERVICE_URI` to connect to an external ADK session
-service; otherwise both default to in-memory services. The public web app also
-reads `SESSION_SERVICE_URI` (defaulting to `memory://`) while keeping
-public-demo artifacts in memory.
+artifacts, `SESSION_SERVICE_URI` to connect to an external ADK session
+service, and `MEMORY_SERVICE_URI` to connect to an external ADK memory service;
+otherwise each defaults to its in-memory implementation. The public web app also
+reads `SESSION_SERVICE_URI` and `MEMORY_SERVICE_URI` (defaulting to `memory://`)
+while keeping public-demo artifacts in memory.
 
 The runtime identity needs permission to read, create, and version objects in
 the configured bucket. GCS does not serialize concurrent writers to the same

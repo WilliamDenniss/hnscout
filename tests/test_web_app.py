@@ -53,6 +53,7 @@ def app_factory(monkeypatch) -> Callable[..., FastAPI]:
             "HN_SCOUT_RATE_LIMIT",
             "HN_SCOUT_RATE_WINDOW_SECONDS",
             "SESSION_SERVICE_URI",
+            "MEMORY_SERVICE_URI",
         ):
             monkeypatch.delenv(name, raising=False)
         for name, value in environment.items():
@@ -61,12 +62,16 @@ def app_factory(monkeypatch) -> Callable[..., FastAPI]:
         expected_session_uri = (
             environment.get("SESSION_SERVICE_URI", "").strip() or "memory://"
         )
+        expected_memory_uri = (
+            environment.get("MEMORY_SERVICE_URI", "").strip() or "memory://"
+        )
 
         def fake_adk_app(**options: Any) -> FastAPI:
             assert options["agents_dir"].endswith("/hn_signal_scout")
             assert options["web"] is False
             assert options["auto_create_session"] is True
             assert options["session_service_uri"] == expected_session_uri
+            assert options["memory_service_uri"] == expected_memory_uri
             assert options["artifact_service_uri"] == "memory://"
             app = FastAPI()
 
@@ -601,6 +606,9 @@ def test_client_contract_is_safe_and_dossier_aware() -> None:
     assert "Download Markdown" in source
     assert "Download JSON" in source
     assert "Readable report unavailable" in source
+    assert "localStorage.getItem(userKey);" in source
+    assert "const userId = storedUuid(userStorage(), userKey);" in source
+    assert "const sessionId = storedUuid(sessionStorage, sessionKey);" in source
 
     reset_handler = source.split('newConversation.addEventListener("click"', 1)[1]
     reset_handler = reset_handler.split("});", 1)[0]
@@ -622,3 +630,17 @@ async def test_session_service_uri_configures_adk_and_runtime_config(
     assert config.status_code == 200
     assert config.json()["temporarySessions"] is False
     assert "SESSION_SERVICE_URI" in web_app._PUBLIC_SERVER_ENV_KEYS
+
+
+async def test_memory_service_uri_configures_adk(app_factory) -> None:
+    uri = (
+        "agentengine://projects/test-project/locations/us-central1/"
+        "reasoningEngines/12345"
+    )
+    app = app_factory(MEMORY_SERVICE_URI=uri)
+    async with _client(app) as client:
+        config = await client.get("/runtime-config.json")
+
+    assert config.status_code == 200
+    assert config.json()["temporarySessions"] is True
+    assert "MEMORY_SERVICE_URI" in web_app._PUBLIC_SERVER_ENV_KEYS

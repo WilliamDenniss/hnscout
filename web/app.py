@@ -43,6 +43,7 @@ _PUBLIC_SERVER_ENV_KEYS = {
     "HN_SCOUT_RATE_LIMIT",
     "HN_SCOUT_RATE_WINDOW_SECONDS",
     "HOST",
+    "MEMORY_SERVICE_URI",
     "PORT",
     "SESSION_SERVICE_URI",
 }
@@ -119,6 +120,10 @@ def _allowed_origins() -> list[str] | None:
 
 def _session_service_uri() -> str:
     return os.getenv("SESSION_SERVICE_URI", "").strip() or "memory://"
+
+
+def _memory_service_uri() -> str:
+    return os.getenv("MEMORY_SERVICE_URI", "").strip() or "memory://"
 
 
 def _is_uuid(value: Any) -> bool:
@@ -325,11 +330,13 @@ def create_app() -> FastAPI:
     active_sessions = ActiveSessions()
     content_security_policy = _content_security_policy(api_base_url)
     session_service_uri = _session_service_uri()
+    memory_service_uri = _memory_service_uri()
     temporary_sessions = session_service_uri == "memory://"
 
     app = get_fast_api_app(
         agents_dir=str(AGENT_DIR),
         session_service_uri=session_service_uri,
+        memory_service_uri=memory_service_uri,
         artifact_service_uri="memory://",
         use_local_storage=False,
         allow_origins=allowed_origins,
