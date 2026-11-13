@@ -51,8 +51,10 @@ Start the production-style public demo:
 uv run python -m web.app
 ```
 
-Open `http://localhost:8080`. Browser sessions and public-demo artifacts are
-kept in memory and can reset whenever the process restarts.
+Open `http://localhost:8080`. By default, sessions, memory, and artifacts are
+kept in memory for local/demo runs and reset whenever the process restarts; set
+`SESSION_SERVICE_URI`, `MEMORY_SERVICE_URI`, and `ARTIFACT_SERVICE_URI` to
+persist them externally.
 
 For the ADK development UI, which must not be exposed to an untrusted network:
 
@@ -86,6 +88,9 @@ Try prompts such as:
   to `sessionStorage` if blocked) so memories and user-scoped dossiers carry
   across conversations and visits, while `sessionId` remains per-tab in
   `sessionStorage`.
+- `ARTIFACT_SERVICE_URI`: Optional ADK artifact backend URI (for example,
+  `gs://YOUR_BUCKET` for Google Cloud Storage so user-scoped dossiers persist
+  across restarts and replicas). Defaults to `memory://`.
 - `GOOGLE_API_KEY`, `HN_SCOUT_MODEL`, `HN_SCOUT_HN_BASE_URL`, and
   `HN_SCOUT_HN_SEARCH_BASE_URL`: Server-only agent settings.
 - `HN_SCOUT_DEFAULT_STORY_LIMIT` and `HN_SCOUT_HARD_STORY_LIMIT`: Live-feed
@@ -108,12 +113,13 @@ mutation routes, and development tooling—return 404.
 ## Programmatic runner and GCS artifacts
 
 `hn_signal_scout.runtime.build_runner()` retains the existing embedded-runner
-behavior. Set `HN_SCOUT_GCS_BUCKET` to use GCS for durable, cross-process
-artifacts, `SESSION_SERVICE_URI` to connect to an external ADK session
-service, and `MEMORY_SERVICE_URI` to connect to an external ADK memory service;
-otherwise each defaults to its in-memory implementation. The public web app also
-reads `SESSION_SERVICE_URI` and `MEMORY_SERVICE_URI` (defaulting to `memory://`)
-while keeping public-demo artifacts in memory.
+behavior. Set `ARTIFACT_SERVICE_URI` (for example, `gs://YOUR_BUCKET`, or legacy
+`HN_SCOUT_GCS_BUCKET`) to use GCS for durable, cross-process artifacts,
+`SESSION_SERVICE_URI` to connect to an external ADK session service, and
+`MEMORY_SERVICE_URI` to connect to an external ADK memory service; otherwise
+each defaults to its in-memory implementation. The public web app reads the same
+`SESSION_SERVICE_URI`, `MEMORY_SERVICE_URI`, and `ARTIFACT_SERVICE_URI`
+variables, defaulting each to `memory://`.
 
 The runtime identity needs permission to read, create, and version objects in
 the configured bucket. GCS does not serialize concurrent writers to the same

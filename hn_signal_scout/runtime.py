@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 from pathlib import Path
+from urllib.parse import urlparse
 
 from google.adk.artifacts import (
     BaseArtifactService,
@@ -11,6 +12,7 @@ from google.adk.artifacts import (
     InMemoryArtifactService,
 )
 from google.adk.cli.utils.service_factory import (
+    create_artifact_service_from_options,
     create_memory_service_from_options,
     create_session_service_from_options,
 )
@@ -24,9 +26,37 @@ from hn_signal_scout.config import settings
 _AGENT_DIR = Path(__file__).resolve().parent
 
 
+def _validate_artifact_service_uri(raw: str) -> str:
+    parsed = urlparse(raw)
+    if parsed.scheme == "gs":
+        if (
+            not parsed.netloc
+            or parsed.username
+            or parsed.password
+            or parsed.path not in {"", "/"}
+            or parsed.params
+            or parsed.query
+            or parsed.fragment
+        ):
+            raise RuntimeError(
+                "ARTIFACT_SERVICE_URI with scheme gs:// must specify only a "
+                "bucket name (for example, gs://my-bucket)."
+            )
+        return f"gs://{parsed.netloc}"
+    return raw
+
+
 def build_artifact_service() -> BaseArtifactService:
-    """Use GCS when configured; otherwise use ephemeral local-test storage."""
-    bucket = os.getenv("HN_SCOUT_GCS_BUCKET")
+    """Use ARTIFACT_SERVICE_URI or HN_SCOUT_GCS_BUCKET; else in-memory."""
+    uri = os.getenv("ARTIFACT_SERVICE_URI", "").strip()
+    if uri:
+        return create_artifact_service_from_options(
+            base_dir=_AGENT_DIR,
+            artifact_service_uri=_validate_artifact_service_uri(uri),
+            strict_uri=True,
+            use_local_storage=False,
+        )
+    bucket = os.getenv("HN_SCOUT_GCS_BUCKET", "").strip()
     if bucket:
         return GcsArtifactService(bucket_name=bucket)
     return InMemoryArtifactService()

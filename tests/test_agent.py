@@ -1,7 +1,9 @@
 from types import SimpleNamespace
+from unittest.mock import MagicMock
 
+import google.cloud.storage
 import pytest
-from google.adk.artifacts import InMemoryArtifactService
+from google.adk.artifacts import GcsArtifactService, InMemoryArtifactService
 from google.adk.events.event import Event
 from google.adk.memory import InMemoryMemoryService
 from google.adk.memory.vertex_ai_memory_bank_service import VertexAiMemoryBankService
@@ -80,6 +82,7 @@ def test_create_dossier_exposes_typed_initial_research_schema() -> None:
 def test_programmatic_runner_has_explicit_artifact_service(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
+    monkeypatch.delenv("ARTIFACT_SERVICE_URI", raising=False)
     monkeypatch.delenv("HN_SCOUT_GCS_BUCKET", raising=False)
     monkeypatch.delenv("SESSION_SERVICE_URI", raising=False)
     monkeypatch.delenv("MEMORY_SERVICE_URI", raising=False)
@@ -87,6 +90,20 @@ def test_programmatic_runner_has_explicit_artifact_service(
     assert isinstance(runner.artifact_service, InMemoryArtifactService)
     assert isinstance(runner.session_service, InMemorySessionService)
     assert isinstance(runner.memory_service, InMemoryMemoryService)
+
+
+def test_programmatic_runner_uses_artifact_service_uri(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    mock_client = MagicMock()
+    monkeypatch.setattr(google.cloud.storage, "Client", lambda **_: mock_client)
+    monkeypatch.setenv("ARTIFACT_SERVICE_URI", "gs://test-dossier-artifacts/")
+
+    runner = build_runner()
+
+    assert isinstance(runner.artifact_service, GcsArtifactService)
+    assert runner.artifact_service.bucket_name == "test-dossier-artifacts"
+    mock_client.bucket.assert_called_once_with("test-dossier-artifacts")
 
 
 def test_programmatic_runner_uses_session_service_uri(

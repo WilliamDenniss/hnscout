@@ -54,6 +54,7 @@ def app_factory(monkeypatch) -> Callable[..., FastAPI]:
             "HN_SCOUT_RATE_WINDOW_SECONDS",
             "SESSION_SERVICE_URI",
             "MEMORY_SERVICE_URI",
+            "ARTIFACT_SERVICE_URI",
         ):
             monkeypatch.delenv(name, raising=False)
         for name, value in environment.items():
@@ -65,6 +66,12 @@ def app_factory(monkeypatch) -> Callable[..., FastAPI]:
         expected_memory_uri = (
             environment.get("MEMORY_SERVICE_URI", "").strip() or "memory://"
         )
+        raw_artifact_uri = environment.get("ARTIFACT_SERVICE_URI", "").strip()
+        expected_artifact_uri = (
+            raw_artifact_uri.rstrip("/")
+            if raw_artifact_uri.startswith("gs://")
+            else (raw_artifact_uri or "memory://")
+        )
 
         def fake_adk_app(**options: Any) -> FastAPI:
             assert options["agents_dir"].endswith("/hn_signal_scout")
@@ -72,7 +79,7 @@ def app_factory(monkeypatch) -> Callable[..., FastAPI]:
             assert options["auto_create_session"] is True
             assert options["session_service_uri"] == expected_session_uri
             assert options["memory_service_uri"] == expected_memory_uri
-            assert options["artifact_service_uri"] == "memory://"
+            assert options["artifact_service_uri"] == expected_artifact_uri
             app = FastAPI()
 
             @app.get("/health")
@@ -644,3 +651,27 @@ async def test_memory_service_uri_configures_adk(app_factory) -> None:
     assert config.status_code == 200
     assert config.json()["temporarySessions"] is True
     assert "MEMORY_SERVICE_URI" in web_app._PUBLIC_SERVER_ENV_KEYS
+
+
+async def test_artifact_service_uri_configures_adk(app_factory) -> None:
+    app = app_factory(ARTIFACT_SERVICE_URI="gs://test-dossier-artifacts/")
+    async with _client(app) as client:
+        config = await client.get("/runtime-config.json")
+
+    assert config.status_code == 200
+    assert "ARTIFACT_SERVICE_URI" in web_app._PUBLIC_SERVER_ENV_KEYS
+
+
+@pytest.mark.parametrize(
+    "uri",
+    [
+        "gs://",
+        "gs://test-bucket/subpath",
+        "gs://test-bucket?project=example",
+        "gs://user@test-bucket",
+    ],
+)
+def test_rejects_invalid_gcs_artifact_service_uri(monkeypatch, uri: str) -> None:
+    monkeypatch.setenv("ARTIFACT_SERVICE_URI", uri)
+    with pytest.raises(RuntimeError, match="ARTIFACT_SERVICE_URI"):
+        web_app.create_app()
