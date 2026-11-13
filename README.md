@@ -41,7 +41,8 @@ cp .env.example .env
 ```
 
 Set `GOOGLE_API_KEY` or configure the supported Vertex AI/Application Default
-Credentials path for your ADK environment. `HN_SCOUT_MODEL` selects the model.
+Credentials path for your ADK environment. `DEFAULT_LLM_MODEL` optionally
+overrides ADK's default model.
 
 ## Run locally
 
@@ -91,8 +92,10 @@ Try prompts such as:
 - `ARTIFACT_SERVICE_URI`: Optional ADK artifact backend URI (for example,
   `gs://YOUR_BUCKET` for Google Cloud Storage so user-scoped dossiers persist
   across restarts and replicas). Defaults to `memory://`.
-- `GOOGLE_API_KEY`, `HN_SCOUT_MODEL`, `HN_SCOUT_HN_BASE_URL`, and
-  `HN_SCOUT_HN_SEARCH_BASE_URL`: Server-only agent settings.
+- `GOOGLE_API_KEY`, `DEFAULT_LLM_MODEL`, `HN_SCOUT_HN_BASE_URL`, and
+  `HN_SCOUT_HN_SEARCH_BASE_URL`: Server-only agent settings (`DEFAULT_LLM_MODEL`
+  overrides ADK's built-in default model when set; `adk web --default_llm_model`
+  works locally as well).
 - `HN_SCOUT_DEFAULT_STORY_LIMIT` and `HN_SCOUT_HARD_STORY_LIMIT`: Live-feed
   results returned per scan. Defaults 75 and 200.
 - `HN_SCOUT_SCAN_CANDIDATE_MULTIPLIER` and

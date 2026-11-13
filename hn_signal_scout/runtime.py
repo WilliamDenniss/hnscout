@@ -6,6 +6,7 @@ import os
 from pathlib import Path
 from urllib.parse import urlparse
 
+from google.adk.agents.llm_agent import LlmAgent
 from google.adk.artifacts import (
     BaseArtifactService,
     GcsArtifactService,
@@ -92,6 +93,8 @@ def build_runner(
     memory_service: BaseMemoryService | None = None,
 ) -> Runner:
     """Build a Runner with explicit artifact, session, and memory services."""
+    if default_llm_model := os.getenv("DEFAULT_LLM_MODEL", "").strip():
+        LlmAgent.set_default_model(default_llm_model)
     return Runner(
         app=app,
         app_name=settings.app_name,

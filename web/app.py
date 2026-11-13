@@ -26,6 +26,7 @@ logger = logging.getLogger(__name__)
 REPO_ROOT = Path(__file__).resolve().parents[1]
 _PUBLIC_SERVER_ENV_KEYS = {
     "ARTIFACT_SERVICE_URI",
+    "DEFAULT_LLM_MODEL",
     "GOOGLE_API_KEY",
     "GOOGLE_CLOUD_LOCATION",
     "GOOGLE_CLOUD_PROJECT",
@@ -40,7 +41,6 @@ _PUBLIC_SERVER_ENV_KEYS = {
     "HN_SCOUT_HARD_SCAN_CANDIDATE_LIMIT",
     "HN_SCOUT_DEFAULT_SEARCH_LIMIT",
     "HN_SCOUT_HARD_SEARCH_LIMIT",
-    "HN_SCOUT_MODEL",
     "HN_SCOUT_RATE_LIMIT",
     "HN_SCOUT_RATE_WINDOW_SECONDS",
     "HOST",
@@ -125,6 +125,10 @@ def _session_service_uri() -> str:
 
 def _memory_service_uri() -> str:
     return os.getenv("MEMORY_SERVICE_URI", "").strip() or "memory://"
+
+
+def _default_llm_model() -> str | None:
+    return os.getenv("DEFAULT_LLM_MODEL", "").strip() or None
 
 
 def _artifact_service_uri() -> str:
@@ -363,6 +367,7 @@ def create_app() -> FastAPI:
         session_service_uri=session_service_uri,
         memory_service_uri=memory_service_uri,
         artifact_service_uri=artifact_service_uri,
+        default_llm_model=_default_llm_model(),
         use_local_storage=False,
         allow_origins=allowed_origins,
         web=False,

@@ -3,6 +3,7 @@ from unittest.mock import MagicMock
 
 import google.cloud.storage
 import pytest
+from google.adk.agents.llm_agent import LlmAgent
 from google.adk.artifacts import GcsArtifactService, InMemoryArtifactService
 from google.adk.events.event import Event
 from google.adk.memory import InMemoryMemoryService
@@ -24,6 +25,8 @@ def test_agent_exposes_vertical_slice_tools() -> None:
         for tool in root_agent.tools
     }
     assert app.name == "hn_signal_scout"
+    assert root_agent.model == ""
+    assert root_agent.canonical_model.model == LlmAgent.DEFAULT_MODEL
     assert tool_names == {
         "scan_hn",
         "search_hn",
@@ -83,6 +86,7 @@ def test_programmatic_runner_has_explicit_artifact_service(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.delenv("ARTIFACT_SERVICE_URI", raising=False)
+    monkeypatch.delenv("DEFAULT_LLM_MODEL", raising=False)
     monkeypatch.delenv("HN_SCOUT_GCS_BUCKET", raising=False)
     monkeypatch.delenv("SESSION_SERVICE_URI", raising=False)
     monkeypatch.delenv("MEMORY_SERVICE_URI", raising=False)
@@ -90,6 +94,17 @@ def test_programmatic_runner_has_explicit_artifact_service(
     assert isinstance(runner.artifact_service, InMemoryArtifactService)
     assert isinstance(runner.session_service, InMemorySessionService)
     assert isinstance(runner.memory_service, InMemoryMemoryService)
+
+
+def test_programmatic_runner_applies_default_llm_model(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("DEFAULT_LLM_MODEL", "gemini-2.5-pro")
+    try:
+        build_runner()
+        assert root_agent.canonical_model.model == "gemini-2.5-pro"
+    finally:
+        LlmAgent.set_default_model(LlmAgent.DEFAULT_MODEL)
 
 
 def test_programmatic_runner_uses_artifact_service_uri(

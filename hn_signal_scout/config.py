@@ -23,7 +23,6 @@ def _env_int(name: str, default: int, *, minimum: int, maximum: int) -> int:
 class Settings:
     # ADK's directory loader uses the agent directory name as app_name.
     app_name: str = "hn_signal_scout"
-    model: str = "gemini-2.5-flash"
     hn_base_url: str = "https://hacker-news.firebaseio.com/v0"
     hn_search_base_url: str = "https://hn.algolia.com/api/v1"
     hn_total_timeout_seconds: float = 20.0
@@ -92,7 +91,6 @@ class Settings:
                 "HN_SCOUT_HARD_STORY_LIMIT."
             )
         return cls(
-            model=os.getenv("HN_SCOUT_MODEL", defaults.model),
             hn_base_url=os.getenv("HN_SCOUT_HN_BASE_URL", defaults.hn_base_url).rstrip(
                 "/"
             ),

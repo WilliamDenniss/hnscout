@@ -56,7 +56,6 @@ async def _save_turn_to_memory(callback_context: CallbackContext) -> None:
 
 root_agent = Agent(
     name="hn_signal_scout",
-    model=settings.model,
     description="Researches emerging Hacker News themes and stores living dossiers.",
     instruction=_INSTRUCTION,
     tools=[
